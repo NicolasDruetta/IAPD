@@ -430,9 +430,19 @@ def _notify_stage_status(
 def _coordinate_written_batch(
     run_id: str,
     batch_id: int,
+    processed_frame: Any,
+    hadoop_module: Any,
     airflow_module: Any,
 ) -> bool:
-    """Inicio Airflow después de confirmar el fragmento Parquet en HDFS."""
+    """Coordino la escritura Hadoop y Airflow después del procesamiento Spark."""
+
+    try:
+        if hadoop_module is None:
+            raise RuntimeError("Hadoop no está configurado en el Controller.")
+        hadoop_module.write_batch(processed_frame, run_id, batch_id)
+    except Exception as error:
+        fail_run(run_id, str(error), "Hadoop")
+        return False
 
     try:
         if airflow_module is None:
@@ -616,11 +626,14 @@ def configure_pipeline_modules(
     spark_module.configure_failure_callback(
         lambda run_id, error: fail_run(run_id, error, "Spark")
     )
+    hadoop_module = sys.modules.get("05_apache_hadoop")
     airflow_module = sys.modules.get("06_apache_airflow")
     spark_module.configure_batch_written_callback(
-        lambda batch_run_id, batch_id: _coordinate_written_batch(
+        lambda batch_run_id, batch_id, processed_frame: _coordinate_written_batch(
             batch_run_id,
             batch_id,
+            processed_frame,
+            hadoop_module,
             airflow_module,
         )
     )

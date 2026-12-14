@@ -7,6 +7,7 @@ import pandas as pd
 
 from app import functions
 from hdfs import InsecureClient
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -62,7 +63,7 @@ def analyze(
             entries = hdfs.list(f"{run_path}/{batch_path}")
             parquet_name = next(name for name in entries if name.endswith(".parquet"))
             with hdfs.read(f"{run_path}/{batch_path}/{parquet_name}") as stream:
-                frames.append(pd.read_parquet(stream))
+                frames.append(pd.read_parquet(BytesIO(stream.read())))
             functions.append_console_log(
                 run_id,
                 "pandas",

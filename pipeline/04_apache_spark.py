@@ -19,7 +19,7 @@ from pyspark.sql.types import DoubleType, StringType, StructField, StructType
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-_BATCH_WRITTEN_CALLBACK: Callable[[str, int], bool] | None = None
+_BATCH_WRITTEN_CALLBACK: Callable[[str, int, DataFrame], bool] | None = None
 _FATAL_ERROR_CALLBACK: Callable[[str, str], None] | None = None
 _RUN_STATES: dict[str, dict[str, Any]] = {}
 _SPARK_ERROR: str | None = None
@@ -68,7 +68,7 @@ def configure_failure_callback(
     _FATAL_ERROR_CALLBACK = callback
 
 def configure_batch_written_callback(
-    callback: Callable[[str, int], bool] | None,
+    callback: Callable[[str, int, DataFrame], bool] | None,
 ) -> None:
     """Registro la coordinación del Controller posterior a Parquet."""
 
@@ -398,14 +398,6 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
         processed_count = processed_frame.count()
         if not processed_count:
             return
-        hdfs_run_path = f"{HDFS_URI}{HDFS_ROOT}/{run_id}"
-        hdfs_batch_path = f"{hdfs_run_path}/batch_{batch_id:020d}"
-        hdfs_temporary_path = f"{hdfs_run_path}/.batch_{batch_id:020d}.tmp"
-        if not _hdfs_path_exists(hdfs_batch_path):
-            processed_frame.write.mode("overwrite").parquet(hdfs_temporary_path)
-            _hdfs_rename(hdfs_temporary_path, hdfs_batch_path)
-        hadoop = _load_hadoop_module()
-        hadoop.verify_batch(run_id, batch_id)
         trade_count = processed_frame.where(
             col("event_type") == "TRADE"
         ).count()
@@ -413,6 +405,13 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
             col("event_type") == "QUOTE"
         ).count()
         symbol_count = processed_frame.select("symbol").distinct().count()
+        if (
+            _BATCH_WRITTEN_CALLBACK is not None
+            and not _BATCH_WRITTEN_CALLBACK(run_id, batch_id, processed_frame)
+        ):
+            raise _DownstreamStageFailure(
+                f"El Controller rechazó la escritura del batch {batch_id}."
+            )
         with _SPARK_LOCK:
             state = _RUN_STATES[run_id]
             state["input_events"] += input_count
@@ -441,17 +440,9 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
         _append_worker_task_logs(run_id, batch_id, _SPARK_SESSION)
         for message in (
             f"SPARK DRIVER | TRANSFORM | batch_id={batch_id} | entrada={input_count} | validos={valid_count} | invalidos={input_count - valid_count} | duplicados_eliminados={valid_count - processed_count}",
-            f"SPARK DRIVER | LOAD | batch_id={batch_id} | ruta={hdfs_batch_path} | registros={processed_count} | estado=completado",
             f"SPARK DRIVER | EDA | batch_id={batch_id} | simbolos={symbol_count} | trades={checkpoint['processed_events_by_type']['TRADE']} | quotes={checkpoint['processed_events_by_type']['QUOTE']}",
         ):
             functions.append_console_log(run_id, "spark", message)
-        if (
-            _BATCH_WRITTEN_CALLBACK is not None
-            and not _BATCH_WRITTEN_CALLBACK(run_id, batch_id)
-        ):
-            raise _DownstreamStageFailure(
-                f"El Controller rechazó la coordinación del batch {batch_id}."
-            )
     except _DownstreamStageFailure:
         raise
     except Exception as error:

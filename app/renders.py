@@ -1315,7 +1315,7 @@ def render_hadoop_console() -> None:
     records, _, _, _, _ = get_console_buffer_view(run_id, "hadoop", path, state, clear, read_updates=active)
     lines = [format_presentation_log_line(line) for line in records]
     if not lines and state["line_number"] == 0:
-        lines = ["Hadoop HDFS | esperando archivos Parquet."]
+        lines = ["Hadoop HDFS | esperando datos de Spark para escribir Parquet."]
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         st.caption(f"Operaciones confirmadas: **{state['line_number']}**.")
         st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "05_apache_hadoop_log.txt", mime="text/plain", key=f"download-hadoop-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
@@ -1692,6 +1692,10 @@ def load_page_module(module_name: str) -> ModuleType:
 def mark_start_pending() -> None:
     """Marco que el usuario acaba de solicitar el inicio."""
 
+    st.session_state.console_states.clear()
+    st.session_state.console_reset_id = (
+        st.session_state.get("console_reset_id", 0) + 1
+    )
     st.session_state.manual_stop_status = False
     st.session_state.start_requested = True
     st.session_state.start_pending = True
@@ -1819,7 +1823,7 @@ def render_log_console(
     LOG_CONSOLE_COMPONENT(
         data={"lines": lines},
         height=250,
-        key=console_id,
+        key=f"{console_id}-{st.session_state.get('console_reset_id', 0)}",
     )
 
 def render_volume_chart(rows: list[dict[str, Any]]) -> None:
