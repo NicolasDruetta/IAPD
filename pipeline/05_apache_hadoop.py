@@ -1,0 +1,55 @@
+# Autor: Nicolás Druetta.
+
+import os
+
+from app import functions
+from hdfs import InsecureClient
+from pathlib import PurePosixPath
+
+HDFS_ROOT = os.getenv("HDFS_ROOT", "/iapd/runs")
+HDFS_URL = os.getenv("HDFS_WEB_URL", "http://namenode:9870")
+HDFS_USER = os.getenv("HDFS_USER", "hdfs")
+
+def client() -> InsecureClient:
+    """Creo el cliente WebHDFS usado para verificar escrituras confirmadas."""
+
+    return InsecureClient(HDFS_URL, user=HDFS_USER)
+
+def batch_path(run_id: str, batch_id: int) -> str:
+    """Devuelvo la ruta aislada del batch dentro de HDFS."""
+
+    return str(PurePosixPath(HDFS_ROOT) / run_id / f"batch_{batch_id:020d}")
+
+def verify_batch(run_id: str, batch_id: int, log: bool = True) -> dict[str, int | str]:
+    """Confirmo mediante WebHDFS que Spark terminó el fragmento Parquet."""
+
+    path = batch_path(run_id, batch_id)
+    hdfs = client()
+    if log:
+        functions.append_console_log(
+            run_id,
+            "hadoop",
+            f"HADOOP | inicio almacenamiento | ruta={path}",
+        )
+    entries = hdfs.list(path, status=True)
+    parquet_files = [
+        (name, status)
+        for name, status in entries
+        if name.endswith(".parquet") and status.get("type") == "FILE"
+    ]
+    if not parquet_files:
+        raise RuntimeError(f"HDFS no contiene un Parquet completo en {path}.")
+    size = sum(int(status.get("length", 0)) for _, status in parquet_files)
+    result = {"path": path, "files": len(parquet_files), "bytes": size}
+    if log:
+        functions.append_console_log(
+            run_id,
+            "hadoop",
+            f"HADOOP | Parquet almacenado | ruta={path} | archivos={len(parquet_files)} | bytes={size} | escritura=confirmada",
+        )
+        functions.append_console_log(
+            run_id,
+            "hadoop",
+            f"HADOOP | etapa finalizada | batch_id={batch_id}",
+        )
+    return result

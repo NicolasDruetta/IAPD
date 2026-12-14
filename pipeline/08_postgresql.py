@@ -56,7 +56,7 @@ def persist_analysis(
         if _STATUS_CALLBACK is not None:
             _STATUS_CALLBACK(run_id, "PostgreSQL_success")
         previous_counts = functions.get_postgresql_counters(
-            functions.DATA_DIRECTORY / "runs" / f"{run_id}_06_postgresql_log.txt"
+            functions.DATA_DIRECTORY / "runs" / f"{run_id}_08_postgresql_log.txt"
         )
         total_count = int(metrics_count) + int(answers_count)
         events_count = previous_counts["events"] + 1

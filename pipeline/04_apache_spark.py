@@ -1,8 +1,8 @@
 # Autor: Nicolás Druetta.
 
+import importlib.util
 import json
 import os
-import shutil
 import threading
 import time
 import urllib.error
@@ -42,6 +42,8 @@ EVENT_SCHEMA = StructType(
         StructField("ask_size", DoubleType(), True),
     ]
 )
+HDFS_ROOT = os.getenv("HDFS_ROOT", "/iapd/runs")
+HDFS_URI = os.getenv("HDFS_URI", "hdfs://namenode:8020")
 KAFKA_BOOTSTRAP_SERVERS = (
     os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092").strip()
     or "kafka:9092"
@@ -75,6 +77,36 @@ def configure_batch_written_callback(
 
 class _DownstreamStageFailure(RuntimeError):
     """Indica que el Controller ya registró un fallo de otra etapa."""
+
+def _load_hadoop_module() -> Any:
+    """Cargo el módulo de verificación HDFS sin mezclarlo con Spark."""
+
+    path = Path(__file__).with_name("05_apache_hadoop.py")
+    spec = importlib.util.spec_from_file_location("iapd_hadoop", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+def _hdfs_path_exists(path: str) -> bool:
+    """Consulto la existencia real de una ruta HDFS desde Spark."""
+
+    spark = _SPARK_SESSION
+    if spark is None:
+        return False
+    jvm = spark.sparkContext._jvm
+    fs = jvm.org.apache.hadoop.fs.FileSystem.get(spark.sparkContext._jsc.hadoopConfiguration())
+    return bool(fs.exists(jvm.org.apache.hadoop.fs.Path(path)))
+
+def _hdfs_rename(source: str, target: str) -> None:
+    """Publico el fragmento solo después de completar la escritura temporal."""
+
+    spark = _SPARK_SESSION
+    if spark is None:
+        raise RuntimeError("Spark no está disponible para publicar en HDFS.")
+    jvm = spark.sparkContext._jvm
+    fs = jvm.org.apache.hadoop.fs.FileSystem.get(spark.sparkContext._jsc.hadoopConfiguration())
+    if not fs.rename(jvm.org.apache.hadoop.fs.Path(source), jvm.org.apache.hadoop.fs.Path(target)):
+        raise RuntimeError(f"HDFS no pudo publicar {source} en {target}.")
 
 def _notify_fatal_error(run_id: str, error: str) -> None:
     """Notifico una sola vez un error que impide continuar el RUN."""
@@ -265,6 +297,7 @@ def get_spark_session() -> SparkSession | None:
                 .master(SPARK_MASTER)
                 .appName(SPARK_APP_NAME)
                 .config("spark.sql.shuffle.partitions", "2")
+                .config("spark.hadoop.fs.defaultFS", HDFS_URI)
             )
             spark_jars = ",".join(
                 str(path)
@@ -365,16 +398,14 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
         processed_count = processed_frame.count()
         if not processed_count:
             return
-        parts_path = DATA_DIRECTORY / "spark" / f"{run_id}_04_apache_spark_data.parquet.parts"
-        batch_path = parts_path / f"batch_{batch_id:020d}"
-        temporary_path = parts_path.parent / f".{batch_path.name}.tmp"
-        parts_path.mkdir(parents=True, exist_ok=True)
-        if not batch_path.exists():
-            shutil.rmtree(temporary_path, ignore_errors=True)
-            processed_frame.write.mode("overwrite").parquet(
-                str(temporary_path)
-            )
-            os.replace(temporary_path, batch_path)
+        hdfs_run_path = f"{HDFS_URI}{HDFS_ROOT}/{run_id}"
+        hdfs_batch_path = f"{hdfs_run_path}/batch_{batch_id:020d}"
+        hdfs_temporary_path = f"{hdfs_run_path}/.batch_{batch_id:020d}.tmp"
+        if not _hdfs_path_exists(hdfs_batch_path):
+            processed_frame.write.mode("overwrite").parquet(hdfs_temporary_path)
+            _hdfs_rename(hdfs_temporary_path, hdfs_batch_path)
+        hadoop = _load_hadoop_module()
+        hadoop.verify_batch(run_id, batch_id)
         trade_count = processed_frame.where(
             col("event_type") == "TRADE"
         ).count()
@@ -410,7 +441,7 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
         _append_worker_task_logs(run_id, batch_id, _SPARK_SESSION)
         for message in (
             f"SPARK DRIVER | TRANSFORM | batch_id={batch_id} | entrada={input_count} | validos={valid_count} | invalidos={input_count - valid_count} | duplicados_eliminados={valid_count - processed_count}",
-            f"SPARK DRIVER | LOAD | batch_id={batch_id} | ruta={parts_path} | registros={processed_count} | estado=completado",
+            f"SPARK DRIVER | LOAD | batch_id={batch_id} | ruta={hdfs_batch_path} | registros={processed_count} | estado=completado",
             f"SPARK DRIVER | EDA | batch_id={batch_id} | simbolos={symbol_count} | trades={checkpoint['processed_events_by_type']['TRADE']} | quotes={checkpoint['processed_events_by_type']['QUOTE']}",
         ):
             functions.append_console_log(run_id, "spark", message)
@@ -452,85 +483,25 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
         if processed_frame is not None:
             processed_frame.unpersist()
 
-def initialize_parquet_output(run_id: str, spark: SparkSession) -> None:
-    """Creo el Parquet vacío y el estado visible del RUN."""
-
-    runs_path = DATA_DIRECTORY / "runs"
-    runs_path.mkdir(parents=True, exist_ok=True)
-    final_path = runs_path / f"{run_id}_04_apache_spark_data.parquet"
-    status_path = runs_path / f"{run_id}_04_apache_spark_data_status.txt"
-    if not final_path.exists():
-        temporary_path = DATA_DIRECTORY / "spark" / f"{run_id}_empty_parquet.tmp"
-        temporary_file = runs_path / f".{final_path.name}.empty.tmp"
-        shutil.rmtree(temporary_path, ignore_errors=True)
-        spark.createDataFrame([], EVENT_SCHEMA).coalesce(1).write.mode(
-            "overwrite"
-        ).parquet(str(temporary_path))
-        part_files = sorted(temporary_path.glob("part-*.parquet"))
-        if len(part_files) != 1:
-            raise RuntimeError(
-                f"La inicialización de {run_id} generó {len(part_files)} archivos."
-            )
-        shutil.copy2(part_files[0], temporary_file)
-        os.replace(temporary_file, final_path)
-        shutil.rmtree(temporary_path)
-    status_path.write_text(
-        "Parquet en proceso. Los datos se están escribiendo temporalmente en "
-        f"`/app/data/spark/{run_id}_04_apache_spark_data.parquet.parts/`. "
-        "El archivo definitivo se consolidará aquí cuando finalice la ejecución.",
-        encoding="utf-8",
-    )
-
 def consolidate_parquet(run_id: str) -> bool:
-    """Consolido una sola vez los fragmentos Parquet del RUN."""
+    """Confirmo que HDFS conserva todos los fragmentos publicados del RUN."""
 
-    parts_path = DATA_DIRECTORY / "spark" / f"{run_id}_04_apache_spark_data.parquet.parts"
-    final_path = DATA_DIRECTORY / "runs" / f"{run_id}_04_apache_spark_data.parquet"
-    status_path = DATA_DIRECTORY / "runs" / f"{run_id}_04_apache_spark_data_status.txt"
-    temporary_path = DATA_DIRECTORY / "spark" / f"{run_id}_04_apache_spark_data.parquet.tmp"
-    if not parts_path.exists() or not any(parts_path.glob("batch_*")):
-        status_path.unlink(missing_ok=True)
-        return final_path.exists()
+    hadoop = _load_hadoop_module()
+    run_path = f"{HDFS_ROOT}/{run_id}"
+    entries = hadoop.client().list(run_path, status=True)
+    batches = [
+        name
+        for name, status in entries
+        if name.startswith("batch_") and status.get("type") == "DIRECTORY"
+    ]
+    if not batches:
+        return False
     functions.append_console_log(
-        run_id, "spark", "SPARK | iniciando sesión y consulta Structured Streaming"
+        run_id,
+        "spark",
+        f"SPARK | HDFS confirmado | ruta={run_path} | batches={len(batches)}",
     )
-    spark = get_spark_session()
-    if spark is None:
-        raise RuntimeError("Spark no está disponible para consolidar Parquet.")
-    temporary_file = DATA_DIRECTORY / "runs" / f".{final_path.name}.tmp"
-    try:
-        processed_frame = (
-            spark.read
-            .option("recursiveFileLookup", "true")
-            .parquet(str(parts_path))
-            .dropDuplicates([
-                "run_id", "timestamp", "symbol", "event_type", "price", "size",
-                "bid_price", "bid_size", "ask_price", "ask_size",
-            ])
-        )
-        shutil.rmtree(temporary_path, ignore_errors=True)
-        processed_frame.coalesce(1).write.mode("overwrite").parquet(
-            str(temporary_path)
-        )
-        part_files = sorted(temporary_path.glob("part-*.parquet"))
-        if len(part_files) != 1:
-            raise RuntimeError(
-                f"La consolidación de {run_id} generó {len(part_files)} archivos."
-            )
-        shutil.copy2(part_files[0], temporary_file)
-        os.replace(temporary_file, final_path)
-        shutil.rmtree(temporary_path)
-        shutil.rmtree(parts_path)
-        status_path.unlink(missing_ok=True)
-        return True
-    except Exception:
-        temporary_file.unlink(missing_ok=True)
-        status_path.write_text(
-            "Consolidación pendiente. Los fragmentos Parquet permanecen en "
-            f"`/app/data/spark/{run_id}_04_apache_spark_data.parquet.parts/`.",
-            encoding="utf-8",
-        )
-        raise
+    return True
 
 def start_streaming(run_id: str) -> None:
     """Inicio Structured Streaming Kafka para un RUN sin duplicar queries."""
@@ -583,7 +554,6 @@ def start_streaming(run_id: str) -> None:
             _RUN_STATES[run_id]["status"] = "error"
         functions.append_console_log(run_id, "spark", error_message)
         raise RuntimeError(error_message)
-    (DATA_DIRECTORY / "spark").mkdir(parents=True, exist_ok=True)
     checkpoint_path = str(DATA_DIRECTORY / "spark" / f"{run_id}_04_spark_checkpoint")
     starting_timestamp = (
         datetime.strptime(run_id, "%Y%m%d_%H%M%S")
@@ -593,7 +563,6 @@ def start_streaming(run_id: str) -> None:
     )
     starting_timestamp_milliseconds = int(starting_timestamp.timestamp() * 1000)
     try:
-        initialize_parquet_output(run_id, spark)
         with _SPARK_LOCK:
             state = _RUN_STATES.get(run_id)
             if state is not None:

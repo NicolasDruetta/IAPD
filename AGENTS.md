@@ -10,7 +10,7 @@ Separé la aplicación en módulos para que cada archivo tenga una tarea concret
 **Interfaz y funciones comunes**
 
 - `main.py`: inicia Streamlit y organiza las secciones de la pantalla.
-- `app/renders.py`: muestra los controles, las seis consolas, los gráficos, las preguntas y contiene componentes visuales reutilizables.
+- `app/renders.py`: muestra los controles, las ocho consolas, los gráficos, las preguntas y contiene componentes visuales reutilizables.
 - `app/functions.py`: reúne funciones comunes de archivos, rutas y logs.
 - `app/database.py`: contiene la conexión a PostgreSQL, las consultas y las operaciones SQL.
 
@@ -20,8 +20,10 @@ Separé la aplicación en módulos para que cada archivo tenga una tarea concret
 - `pipeline/02_alpaca_stream.py`: consulta el histórico de Alpaca por ventanas y entrega cada lote directamente al callback de Kafka.
 - `pipeline/03_apache_kafka.py`: recibe los lotes de Alpaca y publica los eventos en Kafka.
 - `pipeline/04_apache_spark.py`: consume Kafka, procesa microbatches y escribe Parquet.
-- `pipeline/05_pandas.py`: calcula métricas y correlaciones.
-- `pipeline/06_postgresql.py`: coordina la persistencia de los resultados.
+- `pipeline/05_apache_hadoop.py`: verifica el almacenamiento distribuido en HDFS.
+- `pipeline/06_apache_airflow.py`: inicia el DAG posterior al almacenamiento.
+- `pipeline/07_pandas.py`: calcula métricas y correlaciones.
+- `pipeline/08_postgresql.py`: coordina la persistencia de los resultados.
 
 **Otros archivos**
 
@@ -33,11 +35,11 @@ Separé la aplicación en módulos para que cada archivo tenga una tarea concret
 
 ## 2. Recorrido de los datos
 
-El orden del pipeline es: Controller (Orquestación) → Alpaca (descarga histórica por ventanas) → Kafka (publicación) → Spark Structured Streaming (procesamiento) → Parquet (Persistencia de datos) → Pandas (Análisis estadístico) → PostgreSQL (Base de datos) → Streamlit (Visualización).
+El orden del pipeline es: Controller (Python) → Alpaca API → Memoria → Kafka → Streaming → Spark → Hadoop HDFS → Parquet → Airflow → Pandas → PostgreSQL → Streamlit.
 
 El Controller inicia una ejecución con un identificador propio (`run_id`), prepara Kafka y coordina los estados. Alpaca consulta la sesión histórica en ventanas temporales; cada ventana incluye todos los grupos de símbolos seleccionados y completa la paginación de cada grupo antes de procesarla. Luego combina y ordena todos los `TRADE` y `QUOTE` de la ventana con sus timestamps originales y precisión completa, los agrupa por segundo bursátil histórico y entrega directamente a Kafka un lote por cada segundo que contiene eventos. El tamaño de cada lote es variable y depende exclusivamente de la cantidad de eventos de ese segundo. El Controller no recibe, almacena ni transporta registros bursátiles. Kafka publica cada evento individual en el tópico. El segundo bursátil es el timestamp histórico del evento, no una espera de un segundo real: los lotes se envían tan rápido como permite el procesamiento, sin pausas artificiales. La etapa Streaming corresponde al consumo progresivo de ese tópico mediante Spark Structured Streaming; no es otro servicio independiente.
 
-Spark procesa los microbatches, separa operaciones (`TRADE`) y cotizaciones (`QUOTE`), genera resultados por símbolo y escribe fragmentos Parquet. Pandas lee los fragmentos nuevos y calcula métricas. PostgreSQL guarda los resultados numéricos y Streamlit los consulta para mostrarlos.
+Spark procesa los microbatches, separa operaciones (`TRADE`) y genera archivos Parquet. Hadoop HDFS almacena y confirma esos archivos; Airflow orquesta las tareas posteriores; Pandas lee directamente los Parquet desde HDFS y calcula métricas; PostgreSQL guarda los resultados numéricos y Streamlit los consulta para mostrarlos.
 
 El sistema combina descarga histórica progresiva, publicación por lotes confirmados, streaming por microbatches y análisis de resultados. Que se utilice Structured Streaming no significa que se estén recibiendo cotizaciones en vivo.
 
@@ -45,7 +47,7 @@ El sistema combina descarga histórica progresiva, publicación por lotes confir
 
 Cada ejecución tiene un `run_id` con formato `YYYYMMDD_HHMMSS`. Ese identificador se utiliza en los logs, los archivos de resultados y las consultas de PostgreSQL.
 
-Los registros de las seis etapas se guardan en archivos TXT separados. El Controller también genera información estructurada en JSONL. Spark trabaja con fragmentos Parquet y checkpoints y puede consolidar el resultado al finalizar.
+Los registros de las ocho etapas se guardan en archivos TXT separados. El Controller también genera información estructurada en JSONL. Spark trabaja con fragmentos Parquet y checkpoints en HDFS.
 
 La carpeta `data/` se genera automáticamente y se usa para archivos temporales de trabajo. No se incluye en el repositorio y se puede eliminar cuando los servicios están detenidos. La información de PostgreSQL se guarda por separado en su volumen Docker.
 
@@ -59,15 +61,15 @@ El botón STOP tiene un comportamiento separado y deliberadamente más fuerte: e
 
 Los errores se registran en los logs de las etapas que corresponden. El estado visual de Streamlit no reemplaza la información registrada sobre el procesamiento.
 
-Ante un error crítico de Controller, Alpaca, Kafka, Spark, Parquet, Pandas o PostgreSQL, el Controller persiste el RUN como `Error` y solicita la cancelación coordinada de las demás etapas. Se reutilizan el `stop_event`, los callbacks existentes, `stop_streaming` y el cierre del productor Kafka. El STOP manual conserva su camino separado mediante SIGTERM y no se registra como error.
+Ante un error crítico de Airflow, Controller, Hadoop, Alpaca, Kafka, Pandas, PostgreSQL o Spark, el Controller persiste el RUN como `Error` y solicita la cancelación coordinada de las demás etapas. Se reutilizan el `stop_event`, los callbacks existentes, `stop_streaming` y el cierre del productor Kafka. El STOP manual conserva su camino separado mediante SIGTERM y no se registra como error.
 
 ## 5. Recargas, persistencia y logs
 
-El estado de cada RUN se persiste en JSONL y los registros de las seis etapas se escriben en TXT. Las consolas no cargan todo el archivo para la vista: muestran solamente las últimas 200 líneas para mantener la interfaz manejable.
+El estado de cada RUN se persiste en JSONL y los registros de las ocho etapas se escriben en TXT. Las consolas no cargan todo el archivo para la vista: muestran solamente las últimas 200 líneas para mantener la interfaz manejable.
 
-Cada una de las seis consolas conserva su botón de descarga. El botón no descarga el recorte visible: lee el TXT completo desde disco y entrega todas sus líneas, desde la primera hasta la última, cuando el archivo existe.
+Cada una de las ocho consolas conserva su botón de descarga. El botón no descarga el recorte visible: lee el TXT completo desde disco y entrega todas sus líneas, desde la primera hasta la última, cuando el archivo existe.
 
-Las seis descargas son: Controller (`01_python_controller_log.txt`), Alpaca (`02_alpaca_stream_log.txt`), Kafka (`03_apache_kafka_log.txt`), Spark (`04_apache_spark_log.txt`), Pandas (`05_pandas_log.txt`) y PostgreSQL (`06_postgresql_log.txt`).
+Las ocho descargas son: Controller (`01_python_controller_log.txt`), Alpaca (`02_alpaca_stream_log.txt`), Kafka (`03_apache_kafka_log.txt`), Spark (`04_apache_spark_log.txt`), Hadoop (`05_apache_hadoop_log.txt`), Airflow (`06_apache_airflow_log.txt`), Pandas (`07_pandas_log.txt`) y PostgreSQL (`08_postgresql_log.txt`).
 
 ## 6. Kafka y Spark
 
@@ -109,4 +111,4 @@ Estas decisiones permiten encontrar más fácilmente cada responsabilidad y mant
 
 La instalación se explica en `README.md`. El proyecto se entrega sin `data/` y sin entorno virtual. Con Docker Desktop iniciado, el archivo de ejecución de Windows o macOS prepara los contenedores y permite acceder a la aplicación desde el navegador.
 
-Para revisar problemas de una ejecución conviene consultar el RUN correspondiente y los logs de las seis etapas. Los archivos intermedios no indican, por sí solos, que un RUN haya terminado correctamente.
+Para revisar problemas de una ejecución conviene consultar el RUN correspondiente y los logs de las ocho etapas. Los archivos intermedios no indican, por sí solos, que un RUN haya terminado correctamente.

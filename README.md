@@ -36,7 +36,7 @@ La versión de Python y las bibliotecas utilizadas se encuentran en `Dockerfile`
 El recorrido principal es el siguiente:
 
 ```text
-Controller (Orquestación) -> Alpaca (Fuente) -> Memoria (Buffer) -> Kafka (Streaming) -> Streaming (Procesamiento de eventos) -> Spark (Procesamiento distribuido) -> Parquet (Persistencia de datos) -> Pandas (Análisis estadístico) -> PostgreSQL (Base de datos) -> Streamlit (Visualización)
+Controller (Python) -> Alpaca API -> Memoria -> Kafka -> Streaming -> Spark -> Hadoop HDFS -> Parquet -> Airflow -> Pandas -> PostgreSQL -> Streamlit
 ```
 
 El Controller administra cada ejecución, identificada por un `run_id`.
@@ -46,10 +46,12 @@ El Controller administra cada ejecución, identificada por un `run_id`.
 3. **Kafka:** recibe directamente un lote variable por cada segundo con eventos y publica sus registros individuales en un tópico. No se mezclan segundos distintos ni se introducen pausas: el segundo histórico no representa tiempo real de ejecución.
 4. **Streaming:** permite que Spark consuma los eventos de Kafka de forma progresiva mediante Structured Streaming. No es un servicio adicional.
 5. **Spark:** procesa los eventos en microbatches, distingue `TRADE` de `QUOTE` y escribe archivos Parquet. Se utiliza un Master y dos Workers.
-6. **Parquet:** almacena los datos procesados que Pandas necesita para el análisis.
-7. **Pandas:** lee los archivos Parquet y calcula las métricas y correlaciones.
-8. **PostgreSQL:** guarda los resultados numéricos mediante inserciones o actualizaciones, evitando registros duplicados de un mismo RUN.
-9. **Streamlit:** muestra las consolas, los gráficos y los resultados del análisis.
+6. **Hadoop HDFS:** almacena los archivos generados por Spark.
+7. **Parquet:** conserva los datos procesados en archivos Parquet dentro de HDFS.
+8. **Airflow:** detecta los archivos nuevos y orquesta las tareas posteriores, sin transportar DataFrames.
+9. **Pandas:** lee directamente los archivos Parquet desde HDFS y calcula las métricas y correlaciones.
+10. **PostgreSQL:** guarda los resultados numéricos mediante inserciones o actualizaciones, evitando registros duplicados de un mismo RUN.
+11. **Streamlit:** muestra las consolas, los gráficos y los resultados del análisis.
 
 El Controller no transporta registros bursátiles: solo configura la conexión directa Alpaca-Kafka, coordina estados y recibe señales de primera publicación, error y finalización.
 
@@ -84,7 +86,7 @@ No todos los símbolos tienen suficientes operaciones para calcular volatilidad.
 - `app/renders.py`: controles, consolas, información, gráficos, preguntas y componentes visuales compartidos.
 - `app/functions.py`: funciones compartidas para rutas y logs.
 - `app/database.py`: conexión y consultas PostgreSQL.
-- `pipeline/`: los seis módulos de procesamiento, numerados del 01 al 06.
+- `pipeline/`: los ocho módulos de procesamiento, numerados del 01 al 08.
 - `assets/`: estilos e imágenes.
 - `compose.yaml` y `compose.override.yaml`: configuración de Docker.
 - `Dockerfile` y `requirements.txt`: imagen y dependencias.
@@ -116,9 +118,9 @@ PostgreSQL inicializa las tablas necesarias cuando corresponde. La primera ejecu
 
 La pantalla está organizada en configuración, dos bloques de consolas, información del RUN, gráficos y preguntas de investigación.
 
-Las seis consolas corresponden al Controller, Alpaca, Kafka, Spark, Pandas y PostgreSQL. Muestran los últimos registros disponibles y permiten descargar el log completo de cada etapa.
+Las ocho consolas corresponden al Controller, Alpaca, Kafka, Spark, Hadoop, Airflow, Pandas y PostgreSQL. Muestran los últimos registros disponibles y permiten descargar el log completo de cada etapa.
 
-La vista de cada consola muestra solamente las últimas 200 líneas. Esto no limita la descarga: cada botón lee el archivo TXT completo y descarga todas sus líneas, desde la primera hasta la última. Los seis archivos descargables son los logs de Controller, Alpaca, Kafka, Spark, Pandas y PostgreSQL.
+La vista de cada consola muestra solamente las últimas 200 líneas. Esto no limita la descarga: cada botón lee el archivo TXT completo y descarga todas sus líneas, desde la primera hasta la última. Los ocho archivos descargables son los logs de Controller, Alpaca, Kafka, Spark, Hadoop, Airflow, Pandas y PostgreSQL.
 
 Los resultados se identifican mediante el `run_id`. De esta forma se pueden consultar los datos de una ejecución sin mezclarlos con los de otra.
 

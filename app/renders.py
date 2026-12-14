@@ -347,6 +347,13 @@ def load_custom_css() -> None:
     css_content = css_path.read_text(encoding="utf-8")
     st.markdown(f"<style>{css_content}</style>", unsafe_allow_html=True)
 
+def load_arq_css() -> None:
+    """Cargo los estilos exclusivos de la página de arquitectura."""
+
+    css_path = Path(__file__).parent.parent / "assets" / "arq.css"
+    css_arq = css_path.read_text(encoding="utf-8")
+    st.markdown(f"<style>{css_arq}</style>", unsafe_allow_html=True)
+
 def initialize_state(system_theme: dict[str, Any] | None = None) -> None:
     """Creo el estado para conservar referencias visuales del RUN."""
 
@@ -430,8 +437,8 @@ def render_header() -> None:
 
     render_heartbeat()
 
-    st.subheader("Procesamiento distribuido y análisis estadístico de datos bursátiles.")
-    st.write("**Pipeline:** Controller → Alpaca → Memoria → Kafka → Streaming → Spark → Parquet → Pandas → PostgreSQL → Streamlit.")
+    st.subheader("Stream replay y procesamiento distribuido de datos bursátiles con persistencia.")
+    st.write("**Pipeline:** Controller (Python) → Alpaca API → Memoria → Kafka → Streaming → Spark → Hadoop HDFS → Parquet → Airflow → Pandas → PostgreSQL → Streamlit.")
     st.caption("Materia: Procesamiento de Datos, TP2. Autor: Nicolás Druetta. Año: 2026.")
 
 def render_config() -> None:
@@ -441,8 +448,10 @@ def render_config() -> None:
     streaming_module = load_page_module("02_alpaca_stream")
     kafka_module = load_page_module("03_apache_kafka")
     spark_module = load_page_module("04_apache_spark")
-    load_page_module("05_pandas")
-    load_page_module("06_postgresql")
+    load_page_module("05_apache_hadoop")
+    load_page_module("06_apache_airflow")
+    load_page_module("07_pandas")
+    load_page_module("08_postgresql")
     controller_module.configure_streaming_module(streaming_module)
     controller_module.configure_pipeline_modules(
         kafka_module,
@@ -806,7 +815,7 @@ def render_config() -> None:
         last_execution_placeholder.info(last_execution_notice)
 
 def render_consoles_part1() -> None:
-    """Muestro las primeras cuatro consolas del pipeline."""
+    """Muestro las primeras cinco consolas del pipeline."""
 
     st.write("")
     with st.container(key="consoles-part1"):
@@ -830,20 +839,36 @@ def render_consoles_part1() -> None:
             render_kafka_console()
         with spark_column:
             render_spark_console()
-
-def render_consoles_part2() -> None:
-    """Muestro las consolas de análisis y persistencia del pipeline."""
-
-    st.write("")
-    with st.container(key="consoles-part2"):
-        pandas_column, postgresql_column = st.columns(
+        hadoop_column, _ = st.columns(
             2,
             gap="small",
             vertical_alignment="top",
             wrap=True,
         )
+        with hadoop_column:
+            render_hadoop_console()
+
+def render_consoles_part2() -> None:
+    """Muestro las tres consolas finales del pipeline."""
+
+    st.write("")
+    with st.container(key="consoles-part2"):
+        airflow_column, pandas_column = st.columns(
+            2,
+            gap="small",
+            vertical_alignment="top",
+            wrap=True,
+        )
+        with airflow_column:
+            render_airflow_console()
         with pandas_column:
             render_pandas_console()
+        postgresql_column, _ = st.columns(
+            2,
+            gap="small",
+            vertical_alignment="top",
+            wrap=True,
+        )
         with postgresql_column:
             render_postgresql_console()
 
@@ -895,7 +920,7 @@ def render_info() -> None:
             else None
         )
         pandas_path = (
-            DATA_DIRECTORY / "runs" / f"{run_id}_05_pandas_log.txt"
+            DATA_DIRECTORY / "runs" / f"{run_id}_07_pandas_log.txt"
             if isinstance(run_id, str)
             else None
         )
@@ -1104,7 +1129,7 @@ def render_heartbeat() -> None:
 def render_controller_console() -> None:
     """Muestro la consola del Controller."""
 
-    clear_consoles, run_id, execution_path, _, _, _, _, _, is_active = _get_consoles_context()
+    clear_consoles, run_id, execution_path, _, _, _, _, _, _, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("1. Log del controlador (Python)", width="content")
         render_live_indicator("1. Log del controlador (Python)", "live-controller-log")
@@ -1169,9 +1194,9 @@ def get_processed_count(
 def render_alpaca_console() -> None:
     """Muestro la consola de descarga de Alpaca."""
 
-    clear_consoles, run_id, _, alpaca_path, kafka_path, _, _, _, is_active = _get_consoles_context()
+    clear_consoles, run_id, _, alpaca_path, kafka_path, _, _, _, _, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        st.subheader("2. Log de descarga (Alpaca)", width="content")
+        st.subheader("2. Log de descarga (Alpaca API)", width="content")
         if is_active and alpaca_path is not None and alpaca_path.exists() and alpaca_path.stat().st_size:
             CONSOLE_ARROW_COMPONENT(key="console-arrow-alpaca", width="stretch")
     alpaca_state = get_console_state("alpaca-log-console", run_id)
@@ -1210,7 +1235,7 @@ def render_alpaca_console() -> None:
 def render_kafka_console() -> None:
     """Muestro la consola de publicación de Kafka."""
 
-    clear_consoles, run_id, _, _, kafka_path, _, _, _, is_active = _get_consoles_context()
+    clear_consoles, run_id, _, _, kafka_path, _, _, _, _, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("3. Log de publicación (Kafka)", width="content")
         if is_active and kafka_path is not None and kafka_path.exists() and kafka_path.stat().st_size:
@@ -1244,7 +1269,7 @@ def render_kafka_console() -> None:
 def render_spark_console() -> None:
     """Muestro la consola de procesamiento de Spark."""
 
-    clear_consoles, run_id, _, _, _, spark_path, _, _, is_active = _get_consoles_context()
+    clear_consoles, run_id, _, _, _, spark_path, _, _, _, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("4. Log de procesamiento (Spark)", width="content")
         if is_active and spark_path is not None and spark_path.exists() and spark_path.stat().st_size:
@@ -1280,12 +1305,44 @@ def render_spark_console() -> None:
         "**[Spark Jobs ↗](http://localhost:4040/)** "
     )
 
+def render_hadoop_console() -> None:
+    """Muestro la consola de almacenamiento confirmado en HDFS."""
+
+    clear, run_id, _, _, _, _, path, _, _, _, active = _get_consoles_context()
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.subheader("5. Log de almacenamiento (Hadoop HDFS)", width="content")
+    state = get_console_state("hadoop-log-console", run_id)
+    records, _, _, _, _ = get_console_buffer_view(run_id, "hadoop", path, state, clear, read_updates=active)
+    lines = [format_presentation_log_line(line) for line in records]
+    if not lines and state["line_number"] == 0:
+        lines = ["Hadoop HDFS | esperando archivos Parquet."]
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        st.caption(f"Operaciones confirmadas: **{state['line_number']}**.")
+        st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "05_apache_hadoop_log.txt", mime="text/plain", key=f"download-hadoop-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
+    render_log_console(lines, "hadoop-log-console")
+
+def render_airflow_console() -> None:
+    """Muestro la consola de orquestación real de Airflow."""
+
+    clear, run_id, _, _, _, _, _, path, _, _, active = _get_consoles_context()
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.subheader("6. Log de orquestación (Airflow)", width="content")
+    state = get_console_state("airflow-log-console", run_id)
+    records, _, _, _, _ = get_console_buffer_view(run_id, "airflow", path, state, clear, read_updates=active)
+    lines = [format_presentation_log_line(line) for line in records]
+    if not lines and state["line_number"] == 0:
+        lines = ["Airflow | esperando tareas posteriores a HDFS."]
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        st.caption(f"Estados registrados: **{state['line_number']}**.")
+        st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "06_apache_airflow_log.txt", mime="text/plain", key=f"download-airflow-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
+    render_log_console(lines, "airflow-log-console")
+
 def render_pandas_console() -> None:
     """Muestro la consola de análisis de Pandas."""
 
-    clear_consoles, run_id, _, _, _, _, pandas_path, _, is_active = _get_consoles_context()
+    clear_consoles, run_id, _, _, _, _, _, _, pandas_path, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        st.subheader("5. Log de análisis (Pandas)", width="content")
+        st.subheader("7. Log de análisis (Pandas)", width="content")
         if is_active and pandas_path is not None and pandas_path.exists() and pandas_path.stat().st_size:
             CONSOLE_ARROW_COMPONENT(key="console-arrow-pandas", width="stretch")
     pandas_state = get_console_state("pandas-log-console", run_id)
@@ -1304,7 +1361,7 @@ def render_pandas_console() -> None:
         st.download_button(
             "↓",
             data=pandas_path.read_bytes() if pandas_path is not None and pandas_path.exists() else b"",
-            file_name=pandas_path.name if pandas_path is not None else "05_pandas_log.txt",
+            file_name=pandas_path.name if pandas_path is not None else "07_pandas_log.txt",
             mime="text/plain",
             key=f"download-pandas-log-console-{run_id or 'no-run'}",
             help="Descargar log completo",
@@ -1316,11 +1373,11 @@ def render_pandas_console() -> None:
 def render_postgresql_console() -> None:
     """Muestro la consola de persistencia de PostgreSQL."""
 
-    clear_consoles, run_id, _, _, _, _, _, postgresql_path, is_active = _get_consoles_context()
+    clear_consoles, run_id, _, _, _, _, _, _, _, postgresql_path, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        st.subheader("6. Log de persistencia (PostgreSQL)", width="content")
+        st.subheader("8. Log de persistencia (PostgreSQL)", width="content")
         render_save_indicator(
-            "6. Log de persistencia (PostgreSQL)",
+            "8. Log de persistencia (PostgreSQL)",
             "save-postgresql-log",
         )
     postgresql_state = get_console_state("postgresql-log-console", run_id)
@@ -1347,7 +1404,7 @@ def render_postgresql_console() -> None:
         st.download_button(
             "↓",
             data=postgresql_path.read_bytes() if postgresql_path is not None and postgresql_path.exists() else b"",
-            file_name=postgresql_path.name if postgresql_path is not None else "06_postgresql_log.txt",
+            file_name=postgresql_path.name if postgresql_path is not None else "08_postgresql_log.txt",
             mime="text/plain",
             key=f"download-postgresql-log-console-{run_id or 'no-run'}",
             help="Descargar log completo",
@@ -1739,7 +1796,7 @@ def render_save_indicator(title: str, key: str) -> None:
     if is_active:
         run_id = snapshot.get("run_id")
         postgresql_path = (
-            DATA_DIRECTORY / "runs" / f"{run_id}_06_postgresql_log.txt"
+            DATA_DIRECTORY / "runs" / f"{run_id}_08_postgresql_log.txt"
             if isinstance(run_id, str)
             else None
         )
@@ -1854,14 +1911,16 @@ def render_volume_chart(rows: list[dict[str, Any]]) -> None:
     )
 
 def _get_consoles_context() -> tuple[Any, ...]:
-    """Obtengo el contexto compartido para las seis consolas."""
+    """Obtengo el contexto compartido para las ocho consolas."""
 
     controller_module = load_page_module("01_python_controller")
     streaming_module = load_page_module("02_alpaca_stream")
     kafka_module = load_page_module("03_apache_kafka")
     spark_module = load_page_module("04_apache_spark")
-    load_page_module("05_pandas")
-    load_page_module("06_postgresql")
+    load_page_module("05_apache_hadoop")
+    load_page_module("06_apache_airflow")
+    load_page_module("07_pandas")
+    load_page_module("08_postgresql")
     controller_module.configure_streaming_module(streaming_module)
     controller_module.configure_pipeline_modules(
         kafka_module,
@@ -1878,9 +1937,11 @@ def _get_consoles_context() -> tuple[Any, ...]:
         DATA_DIRECTORY / "runs" / f"{run_id}_02_alpaca_stream_log.txt",
         DATA_DIRECTORY / "runs" / f"{run_id}_03_apache_kafka_log.txt",
         DATA_DIRECTORY / "runs" / f"{run_id}_04_apache_spark_log.txt",
-        DATA_DIRECTORY / "runs" / f"{run_id}_05_pandas_log.txt",
-        DATA_DIRECTORY / "runs" / f"{run_id}_06_postgresql_log.txt",
-    ) if run_id else (None,) * 6
+        DATA_DIRECTORY / "runs" / f"{run_id}_05_apache_hadoop_log.txt",
+        DATA_DIRECTORY / "runs" / f"{run_id}_06_apache_airflow_log.txt",
+        DATA_DIRECTORY / "runs" / f"{run_id}_07_pandas_log.txt",
+        DATA_DIRECTORY / "runs" / f"{run_id}_08_postgresql_log.txt",
+    ) if run_id else (None,) * 8
     is_active = bool(
         snapshot["is_active"]
         and not st.session_state.start_pending

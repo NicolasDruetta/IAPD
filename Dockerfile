@@ -1,12 +1,13 @@
 FROM python:3.14-slim-bookworm
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
+ENV AIRFLOW_HOME=/opt/airflow \
     JAVA_HOME=/usr/lib/jvm/default-java \
-    SPARK_HOME=/usr/local/lib/python3.14/site-packages/pyspark \
-    PYSPARK_PYTHON=/usr/local/bin/python \
+    PATH="/usr/local/lib/python3.14/site-packages/pyspark/bin:${PATH}" \
     PYSPARK_DRIVER_PYTHON=/usr/local/bin/python \
-    PATH="/usr/local/lib/python3.14/site-packages/pyspark/bin:${PATH}"
+    PYSPARK_PYTHON=/usr/local/bin/python \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    SPARK_HOME=/usr/local/lib/python3.14/site-packages/pyspark
 
 WORKDIR /app
 
@@ -39,6 +40,8 @@ COPY assets ./assets
 COPY main.py ./main.py
 COPY pipeline ./pipeline
 COPY README.md ./README.md
+
+RUN mkdir -p /opt/airflow/dags /opt/airflow/logs /opt/airflow/plugins
 
 EXPOSE 8501 7077 8080 8081 8082
 

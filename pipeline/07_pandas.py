@@ -1,15 +1,21 @@
 # Autor: Nicolás Druetta.
 
+import json
 import math
+import os
 import pandas as pd
 
 from app import functions
+from hdfs import InsecureClient
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 DATA_DIRECTORY = Path(__file__).parent.parent / "data"
 FEED_NAME = "IEX"
+HDFS_ROOT = os.getenv("HDFS_ROOT", "/iapd/runs")
+HDFS_URL = os.getenv("HDFS_WEB_URL", "http://namenode:9870")
+HDFS_USER = os.getenv("HDFS_USER", "hdfs")
 PRESENTATION_TIMEZONE = ZoneInfo("America/Argentina/Cordoba")
 _ANALYSIS_STATES: dict[str, dict[str, Any]] = {}
 _STATUS_CALLBACK: Any = None
@@ -27,15 +33,11 @@ def analyze(
 ) -> dict[str, Any] | None:
     """Leo lotes Parquet nuevos y preparo resultados acumulados."""
 
-    parquet_path = DATA_DIRECTORY / "spark" / f"{run_id}_04_apache_spark_data.parquet.parts"
-    batch_paths = (
-        sorted(
-            path
-            for path in parquet_path.glob("batch_*")
-            if path.is_dir() and any(path.glob("*.parquet"))
-        )
-        if parquet_path.is_dir()
-        else []
+    hdfs = InsecureClient(HDFS_URL, user=HDFS_USER)
+    run_path = f"{HDFS_ROOT}/{run_id}"
+    batch_paths = sorted(
+        name for name, status in hdfs.list(run_path, status=True)
+        if name.startswith("batch_") and status.get("type") == "DIRECTORY"
     )
     if not batch_paths:
         return None
@@ -47,22 +49,26 @@ def analyze(
             new_paths = batch_paths
         else:
             known_batches = state["batches"]
-            new_paths = [path for path in batch_paths if path.name not in known_batches]
+            new_paths = [path for path in batch_paths if path not in known_batches]
         if batch_id is not None:
             target_batch = f"batch_{batch_id:020d}"
-            new_paths = [path for path in new_paths if path.name == target_batch]
+            new_paths = [path for path in new_paths if path == target_batch]
         if not new_paths:
             return state["analysis"]
         if _STATUS_CALLBACK is not None:
             _STATUS_CALLBACK(run_id, "Pandas_start")
-        frame = (
-            pd.read_parquet(new_paths[0])
-            if len(new_paths) == 1
-            else pd.concat(
-                [pd.read_parquet(path) for path in new_paths],
-                ignore_index=True,
+        frames = []
+        for batch_path in new_paths:
+            entries = hdfs.list(f"{run_path}/{batch_path}")
+            parquet_name = next(name for name in entries if name.endswith(".parquet"))
+            with hdfs.read(f"{run_path}/{batch_path}/{parquet_name}") as stream:
+                frames.append(pd.read_parquet(stream))
+            functions.append_console_log(
+                run_id,
+                "pandas",
+                f"PARQUET | lectura HDFS confirmada | ruta={run_path}/{batch_path}/{parquet_name}",
             )
-        )
+        frame = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
         _update_analysis_state(state, frame)
         metrics_frame = _build_metrics_frame(state)
         if metrics_frame.empty:
@@ -77,9 +83,11 @@ def analyze(
             "top_volume": top_volume,
         }
         state["analysis"] = analysis
+        analysis_path = DATA_DIRECTORY / "runs" / f"{run_id}_07_pandas_analysis.json"
+        analysis_path.write_text(json.dumps(analysis, ensure_ascii=False), encoding="utf-8")
         if _STATUS_CALLBACK is not None:
             _STATUS_CALLBACK(run_id, "Pandas_success")
-        state["batches"].update(path.name for path in new_paths)
+        state["batches"].update(new_paths)
         functions.append_console_log(
             run_id,
             "pandas",
@@ -101,6 +109,15 @@ def analyze(
             f"ERROR | análisis={error}",
         )
         raise
+
+def get_analysis(run_id: str) -> dict[str, Any] | None:
+    """Leo el resultado pequeño coordinado entre tareas del DAG."""
+
+    path = DATA_DIRECTORY / "runs" / f"{run_id}_07_pandas_analysis.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
 
 def prepare_chart_data(
     state: dict[str, Any],

@@ -65,8 +65,10 @@ def append_run_record(
                     "log_alpaca_file": f"{run_id}_02_alpaca_stream_log.txt",
                     "log_spark_file": f"{run_id}_04_apache_spark_log.txt",
                     "log_kafka_file": f"{run_id}_03_apache_kafka_log.txt",
-                    "log_pandas_file": f"{run_id}_05_pandas_log.txt",
-                    "log_postgresql_file": f"{run_id}_06_postgresql_log.txt",
+                    "log_hadoop_file": f"{run_id}_05_apache_hadoop_log.txt",
+                    "log_airflow_file": f"{run_id}_06_apache_airflow_log.txt",
+                    "log_pandas_file": f"{run_id}_07_pandas_log.txt",
+                    "log_postgresql_file": f"{run_id}_08_postgresql_log.txt",
                 }
             )
         if record_type == "run_finished":
@@ -202,17 +204,17 @@ def fail_run(run_id: str, error: str, stage: str = "Controller") -> None:
     service = get_active_service()
     if service is not None and service.get_snapshot().get("run_id") == run_id:
         service.fail(error, f"error_{stage.lower()}")
-        return
-    append_run_record(
-        run_id,
-        "run_finished",
-        {
-            "status": "Error",
-            "end_reason": f"error_{stage.lower()}",
-            "error": error,
-            "ended_at": _require_streaming_module().get_utc_timestamp(),
-        },
-    )
+    else:
+        append_run_record(
+            run_id,
+            "run_finished",
+            {
+                "status": "Error",
+                "end_reason": f"error_{stage.lower()}",
+                "error": error,
+                "ended_at": _require_streaming_module().get_utc_timestamp(),
+            },
+        )
     _cancel_pipeline(run_id, f"error_{stage.lower()}")
 
 def fail_active_run(error: str) -> None:
@@ -244,8 +246,10 @@ def get_run_snapshot() -> dict[str, Any]:
                 "log_alpaca_file": f"{run_id}_02_alpaca_stream_log.txt",
                 "log_spark_file": f"{run_id}_04_apache_spark_log.txt",
                 "log_kafka_file": f"{run_id}_03_apache_kafka_log.txt",
-                "log_pandas_file": f"{run_id}_05_pandas_log.txt",
-                "log_postgresql_file": f"{run_id}_06_postgresql_log.txt",
+                "log_hadoop_file": f"{run_id}_05_apache_hadoop_log.txt",
+                "log_airflow_file": f"{run_id}_06_apache_airflow_log.txt",
+                "log_pandas_file": f"{run_id}_07_pandas_log.txt",
+                "log_postgresql_file": f"{run_id}_08_postgresql_log.txt",
             }
         )
         return snapshot
@@ -426,37 +430,16 @@ def _notify_stage_status(
 def _coordinate_written_batch(
     run_id: str,
     batch_id: int,
-    pandas_module: Any,
-    postgresql_module: Any,
+    airflow_module: Any,
 ) -> bool:
-    """Coordino Pandas y PostgreSQL después de Parquet confirmado."""
+    """Inicio Airflow después de confirmar el fragmento Parquet en HDFS."""
 
     try:
-        if pandas_module is None:
-            raise RuntimeError("Pandas no está configurado en el Controller.")
-        analysis = pandas_module.analyze(run_id, batch_id=batch_id)
-        if analysis is None:
-            functions.append_console_log(
-                run_id,
-                "controller",
-                "Python | Pandas sin resultados "
-                f"para batch_id={batch_id}; se continúa sin persistir.",
-            )
-            return True
+        if airflow_module is None:
+            raise RuntimeError("Airflow no está configurado en el Controller.")
+        airflow_module.trigger_batch(run_id, batch_id)
     except Exception as error:
-        fail_run(run_id, str(error), "Pandas")
-        return False
-    try:
-        if postgresql_module is None:
-            raise RuntimeError(
-                "PostgreSQL no está configurado en el Controller."
-            )
-        if not postgresql_module.persist_analysis(run_id, analysis):
-            raise RuntimeError(
-                f"PostgreSQL no confirmó batch_id={batch_id}."
-            )
-    except Exception as error:
-        fail_run(run_id, str(error), "PostgreSQL")
+        fail_run(run_id, str(error), "Airflow")
         return False
     return True
 
@@ -633,18 +616,12 @@ def configure_pipeline_modules(
     spark_module.configure_failure_callback(
         lambda run_id, error: fail_run(run_id, error, "Spark")
     )
-    pandas_module = sys.modules.get("05_pandas")
-    postgresql_module = sys.modules.get("06_postgresql")
-    if pandas_module is not None:
-        pandas_module.configure_status_callback(_notify_stage_status)
-    if postgresql_module is not None:
-        postgresql_module.configure_status_callback(_notify_stage_status)
+    airflow_module = sys.modules.get("06_apache_airflow")
     spark_module.configure_batch_written_callback(
         lambda batch_run_id, batch_id: _coordinate_written_batch(
             batch_run_id,
             batch_id,
-            pandas_module,
-            postgresql_module,
+            airflow_module,
         )
     )
     metadata = _STREAMING_MODULE.get_latest_metadata()
@@ -656,10 +633,6 @@ def configure_pipeline_modules(
     ):
         return
     run_id = metadata["run_id"]
-    parts_path = DATA_DIRECTORY / "spark" / f"{run_id}_04_apache_spark_data.parquet.parts"
-    status_path = DATA_DIRECTORY / "runs" / f"{run_id}_04_apache_spark_data_status.txt"
-    if not parts_path.exists() and not status_path.exists():
-        return
     if _RECOVERY_THREAD is not None and _RECOVERY_THREAD.is_alive():
         return
     _RECOVERY_THREAD = threading.Thread(

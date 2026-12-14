@@ -1,8 +1,14 @@
 # Requiere Python 3.14
+apache-airflow==3.2.2
+apache-airflow-providers-fab==3.11.0
+apache-airflow-providers-standard==1.22.1
 certifi==2026.10.23
+fastapi==0.136.3
+hdfs==2.7.3
 kafka-python-ng==2.2.3
 pandas==2.3.3
 pyarrow==22.0.0
+pydantic==2.13.4
 psycopg[binary]==3.2.12
 pyspark==4.2.0
 streamlit==1.66.1

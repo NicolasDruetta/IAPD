@@ -14,6 +14,7 @@ def ensure_pipeline_directories() -> None:
     """Creo las carpetas de trabajo sin modificar las que ya existen."""
 
     for directory_name in (
+        "airflow",
         "kafka",
         "kafka-config",
         "kafka-secrets",
@@ -37,10 +38,14 @@ def append_console_log(
         file_name = "03_apache_kafka_log.txt"
     elif console_name == "spark":
         file_name = "04_apache_spark_log.txt"
+    elif console_name == "hadoop":
+        file_name = "05_apache_hadoop_log.txt"
+    elif console_name == "airflow":
+        file_name = "06_apache_airflow_log.txt"
     elif console_name == "pandas":
-        file_name = "05_pandas_log.txt"
+        file_name = "07_pandas_log.txt"
     elif console_name == "postgresql":
-        file_name = "06_postgresql_log.txt"
+        file_name = "08_postgresql_log.txt"
     else:
         raise ValueError(f"Consola no válida: {console_name}")
     key = (run_id, console_name)
