@@ -344,15 +344,8 @@ def load_custom_css() -> None:
     """Cargo los estilos visuales administrados en el archivo del proyecto."""
 
     css_path = Path(__file__).parent.parent / "assets" / "custom.css"
-    css_content = css_path.read_text(encoding="utf-8")
-    st.markdown(f"<style>{css_content}</style>", unsafe_allow_html=True)
-
-def load_arq_css() -> None:
-    """Cargo los estilos exclusivos de la página de arquitectura."""
-
-    css_path = Path(__file__).parent.parent / "assets" / "arq.css"
-    css_arq = css_path.read_text(encoding="utf-8")
-    st.markdown(f"<style>{css_arq}</style>", unsafe_allow_html=True)
+    css_custom = css_path.read_text(encoding="utf-8")
+    st.markdown(f"<style>{css_custom}</style>", unsafe_allow_html=True)
 
 def initialize_state(system_theme: dict[str, Any] | None = None) -> None:
     """Creo el estado para conservar referencias visuales del RUN."""

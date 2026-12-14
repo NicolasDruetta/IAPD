@@ -490,7 +490,7 @@ class AlpacaStreamingService:
                         functions.append_console_log(
                             self._run_id,
                             "alpaca",
-                            message,
+                            f"***{message}",
                         )
                         if message.startswith(
                             ("HTTP |", "HTTP OK |", "HTTP ERROR |", "HTTP RETRY |")

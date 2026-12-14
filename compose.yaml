@@ -32,7 +32,7 @@ services:
       hdfs-init:
         condition: service_completed_successfully
     volumes:
-      - ./data/airflow:/opt/airflow
+      - airflow-data:/opt/airflow
       - ./dags:/opt/airflow/dags
       - .:/opt/iapd
 
@@ -52,7 +52,7 @@ services:
     links:
       - namenode
     volumes:
-      - ./data/airflow:/opt/airflow
+      - airflow-data:/opt/airflow
       - ./dags:/opt/airflow/dags
       - .:/opt/iapd
 
@@ -77,7 +77,7 @@ services:
       hdfs-init:
         condition: service_completed_successfully
     volumes:
-      - ./data/airflow:/opt/airflow
+      - airflow-data:/opt/airflow
       - ./dags:/opt/airflow/dags
       - .:/opt/iapd
 
@@ -114,7 +114,7 @@ services:
       retries: 20
       start_period: 20s
     volumes:
-      - ./data/airflow:/opt/airflow
+      - airflow-data:/opt/airflow
       - ./dags:/opt/airflow/dags
       - .:/opt/iapd
   datanode:
@@ -128,7 +128,7 @@ services:
     depends_on:
       - namenode
     volumes:
-      - ./data/hadoop/datanode:/hadoop/dfs/data
+      - hadoop-datanode-data:/hadoop/dfs/data
 
   hdfs-init:
     image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
@@ -180,7 +180,7 @@ services:
     volumes:
       - ./data/kafka-config:/mnt/shared/config
       - ./data/kafka-secrets:/etc/kafka/secrets
-      - ./data/kafka:/var/lib/kafka/data
+      - kafka-data:/var/lib/kafka/data
     healthcheck:
       test:
         - CMD-SHELL
@@ -202,7 +202,7 @@ services:
       - "9870:9870"
       - "8020:8020"
     volumes:
-      - ./data/hadoop/namenode:/hadoop/dfs/name
+      - hadoop-namenode-data:/hadoop/dfs/name
 
   postgres:
     image: postgres:17-alpine
@@ -411,3 +411,9 @@ services:
       - "4040:4040"
     volumes:
       - ./data:/app/data
+
+volumes:
+  airflow-data:
+  kafka-data:
+  hadoop-namenode-data:
+  hadoop-datanode-data:

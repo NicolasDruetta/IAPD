@@ -14,8 +14,6 @@ def ensure_pipeline_directories() -> None:
     """Creo las carpetas de trabajo sin modificar las que ya existen."""
 
     for directory_name in (
-        "airflow",
-        "kafka",
         "kafka-config",
         "kafka-secrets",
         "runs",
@@ -56,6 +54,13 @@ def append_console_log(
     key = (run_id, console_name)
     path = DATA_DIRECTORY / "runs" / f"{run_id}_{file_name}"
     with _CONSOLE_LOG_LOCK:
+        if line.startswith("***"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as log_file:
+                log_file.write(line[3:] + "\n")
+                log_file.flush()
+                os.fsync(log_file.fileno())
+            return
         sequence = _CONSOLE_LOG_SEQUENCES.get(key)
         if sequence is None:
             sequence = read_console_tail(path, 1)[2]
