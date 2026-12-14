@@ -485,7 +485,17 @@ class AlpacaStreamingService:
                     download_count_callback=self._register_downloaded_count,
                     event_callback=enqueue_batch,
                     historical_date_callback=self._set_historical_date,
-                    progress_callback=self._add_log,
+                    progress_callback=lambda message: (
+                        functions.append_console_log(
+                            self._run_id,
+                            "alpaca",
+                            message,
+                        )
+                        if message.startswith(
+                            ("HTTP |", "HTTP OK |", "HTTP ERROR |", "HTTP RETRY |")
+                        )
+                        else None
+                    ),
                     stop_event=self._stop_event,
                 )
                 if pending_events and not self._stop_event.is_set():
@@ -733,6 +743,9 @@ def download_historical_dataset(
             if stop_event is not None and stop_event.is_set():
                         raise InterruptedError("Descarga histórica detenida.")
             url = f"{api_url}?{urllib.parse.urlencode(query)}"
+            endpoint = api_url.rstrip("/").rsplit("/", 1)[-1]
+            symbols_requested = len(query.get("symbols", "").split(","))
+            has_page_token = "sí" if query.get("page_token") else "no"
             request = urllib.request.Request(
                 url,
                 headers={
@@ -740,13 +753,36 @@ def download_historical_dataset(
                     "APCA-API-SECRET-KEY": api_secret,
                 },
             )
+            request_started_at = time.monotonic()
+            if progress_callback is not None:
+                progress_callback(
+                    f"HTTP | endpoint={endpoint} | "
+                    f"intento={attempt + 1}/{HTTP_MAX_RETRIES} | "
+                    f"símbolos={symbols_requested} | "
+                    f"page_token={has_page_token} | "
+                    f"inicio={datetime.now(timezone.utc).isoformat()}"
+                )
             try:
                 with urllib.request.urlopen(
                     request,
                     timeout=30,
                     context=ssl_context,
                 ) as response:
-                    return json.load(response)
+                    payload = json.load(response)
+                    received_events = (
+                        payload.get(endpoint, [])
+                        if isinstance(payload, dict)
+                        else []
+                    )
+                    if progress_callback is not None:
+                        progress_callback(
+                            f"HTTP OK | endpoint={endpoint} | "
+                            f"intento={attempt + 1} | "
+                            f"http={response.status} | "
+                            f"duración={time.monotonic() - request_started_at:.3f}s | "
+                            f"eventos={len(received_events) if isinstance(received_events, list) else 0}"
+                        )
+                    return payload
             except urllib.error.HTTPError as error:
                 if error.code in {401, 403}:
                     raise RuntimeError(
@@ -769,8 +805,22 @@ def download_historical_dataset(
                 else:
                     time.sleep(min(delay, 60))
             except urllib.error.URLError as error:
-                if attempt < HTTP_MAX_RETRIES - 1:
+                should_retry = attempt < HTTP_MAX_RETRIES - 1
+                if progress_callback is not None:
+                    progress_callback(
+                        f"HTTP ERROR | endpoint={endpoint} | "
+                        f"intento={attempt + 1}/{HTTP_MAX_RETRIES} | "
+                        f"duración={time.monotonic() - request_started_at:.3f}s | "
+                        f"excepción={type(error).__name__} | motivo={error} | "
+                        f"acción={'reintentar' if should_retry else 'reintentos agotados'}"
+                    )
+                if should_retry:
                     delay = 2**attempt
+                    if progress_callback is not None:
+                        progress_callback(
+                            f"HTTP RETRY | endpoint={endpoint} | "
+                            f"espera={min(delay, 60)} segundos"
+                        )
                     if stop_event is not None:
                         if stop_event.wait(min(delay, 60)):
                             raise InterruptedError(
