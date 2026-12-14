@@ -1,6 +1,7 @@
 # Autor: Nicolás Druetta.
 
 import os
+import threading
 
 from app import functions
 from hdfs import InsecureClient
@@ -11,6 +12,8 @@ HDFS_ROOT = os.getenv("HDFS_ROOT", "/iapd/runs")
 HDFS_URI = os.getenv("HDFS_URI", "hdfs://namenode:8020")
 HDFS_URL = os.getenv("HDFS_WEB_URL", "http://namenode:9870")
 HDFS_USER = os.getenv("HDFS_USER", "hdfs")
+_INITIALIZED_RUNS: set[str] = set()
+_INITIALIZED_RUNS_LOCK = threading.Lock()
 
 def client() -> InsecureClient:
     """Creo el cliente WebHDFS usado para verificar escrituras confirmadas."""
@@ -28,6 +31,12 @@ def write_batch(data_frame: Any, run_id: str, batch_id: int) -> dict[str, int | 
     path = batch_path(run_id, batch_id)
     temporary_path = f"{path}.tmp"
     hdfs = client()
+    run_path = str(PurePosixPath(HDFS_ROOT) / run_id)
+    with _INITIALIZED_RUNS_LOCK:
+        if run_id not in _INITIALIZED_RUNS:
+            if hdfs.status(run_path, strict=False) is None:
+                hdfs.makedirs(run_path)
+            _INITIALIZED_RUNS.add(run_id)
     functions.append_console_log(
         run_id,
         "hadoop",
@@ -35,8 +44,7 @@ def write_batch(data_frame: Any, run_id: str, batch_id: int) -> dict[str, int | 
     )
     if hdfs.status(path, strict=False) is None:
         data_frame.write.mode("overwrite").parquet(f"{HDFS_URI}{temporary_path}")
-        if not hdfs.rename(temporary_path, path):
-            raise RuntimeError(f"HDFS no pudo publicar {temporary_path} en {path}.")
+        hdfs.rename(temporary_path, path)
     return verify_batch(run_id, batch_id)
 
 def verify_batch(run_id: str, batch_id: int, log: bool = True) -> dict[str, int | str]:

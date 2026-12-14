@@ -21,7 +21,12 @@ def ensure_pipeline_directories() -> None:
         "runs",
         "spark",
     ):
-        (DATA_DIRECTORY / directory_name).mkdir(parents=True, exist_ok=True)
+        directory = DATA_DIRECTORY / directory_name
+        if directory.exists() and not directory.is_dir():
+            raise NotADirectoryError(
+                f"La ruta existente no es un directorio: {directory}"
+            )
+        directory.mkdir(parents=True, exist_ok=True)
 
 def append_console_log(
     run_id: str,

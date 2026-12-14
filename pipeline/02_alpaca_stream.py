@@ -228,6 +228,7 @@ class AlpacaStreamingService:
         self._events: deque[AlpacaEvent] = deque()
         self._feed = feed
         self._finished = False
+        self._finishing = False
         self._historical_date: str | None = None
         self._kafka_published_count = 0
         self._heartbeat_id = f"hb-{uuid.uuid4().hex[:8]}"
@@ -642,17 +643,26 @@ class AlpacaStreamingService:
         """Marco el RUN como terminado y libero su registro activo."""
 
         with self._lock:
-            if self._finished:
+            if self._finished or self._finishing:
                 return
-            self._finished = True
-            self._status = status
+            self._finishing = True
+            self._status = "Finalizando"
             self._end_reason = end_reason
             self._error = error or self._error
-            self._ended_at = get_utc_timestamp()
             self._stop_event.set()
+            self._pipeline_ready.set()
             self._add_log(
                 f"DATA | finalizado: {status} | causa={end_reason}"
             )
+        if self._release_callback is not None:
+            self._release_callback(self)
+        else:
+            self._join_threads()
+        with self._lock:
+            self._finished = True
+            self._finishing = False
+            self._status = status
+            self._ended_at = get_utc_timestamp()
             self._append_run_record_callback(
                 self._run_id,
                 "run_finished",
@@ -664,10 +674,6 @@ class AlpacaStreamingService:
                 },
             )
             self._append_run_state_callback(self)
-        if self._release_callback is not None:
-            self._release_callback(self)
-        else:
-            self._join_threads()
 
     def wait_for_workers(self) -> list[str]:
         """Espero de forma acotada los hilos propios antes de confirmar la limpieza."""
@@ -685,7 +691,7 @@ class AlpacaStreamingService:
         current_thread = threading.current_thread()
         for thread in (self._stream_thread, self._download_thread):
             if thread is not None and thread is not current_thread:
-                thread.join(timeout=WORKER_JOIN_TIMEOUT_SECONDS)
+                thread.join()
         return [
             thread.name
             for thread in (self._stream_thread, self._download_thread)

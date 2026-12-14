@@ -298,6 +298,7 @@ def get_spark_session() -> SparkSession | None:
                 .appName(SPARK_APP_NAME)
                 .config("spark.sql.shuffle.partitions", "2")
                 .config("spark.hadoop.fs.defaultFS", HDFS_URI)
+                .config("spark.executorEnv.HADOOP_USER_NAME", "hdfs")
             )
             spark_jars = ",".join(
                 str(path)
@@ -545,7 +546,9 @@ def start_streaming(run_id: str) -> None:
             _RUN_STATES[run_id]["status"] = "error"
         functions.append_console_log(run_id, "spark", error_message)
         raise RuntimeError(error_message)
-    checkpoint_path = str(DATA_DIRECTORY / "spark" / f"{run_id}_04_spark_checkpoint")
+    checkpoint_path = (
+        DATA_DIRECTORY / "spark" / f"{run_id}_04_spark_checkpoint"
+    ).as_uri()
     starting_timestamp = (
         datetime.strptime(run_id, "%Y%m%d_%H%M%S")
         .replace(tzinfo=PRESENTATION_TIMEZONE)

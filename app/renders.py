@@ -253,7 +253,7 @@ SAVE_INDICATOR_COMPONENT = st.components.v2.component(
                     "line-height:1;position:relative;top:-3px;left:3px;";
                 saveIndicator.innerHTML =
                     '<span class="save-icon" aria-hidden="true">💾</span>' +
-                    '<span>SAVE</span>';
+                    '<span>SAVING</span>';
                 heading.appendChild(saveIndicator);
                 indicator = saveIndicator;
             }
@@ -490,7 +490,9 @@ def render_config() -> None:
     universe = snapshot.get("universe", {})
     option_labels = list(SYMBOL_OPTIONS)
     default_option = option_labels[0]
-    universe_selection = universe.get("selection")
+    universe_selection = (
+        universe.get("selection") if snapshot["is_active"] else None
+    )
     if universe_selection == "sp500":
         default_option = next(
             (
@@ -521,7 +523,7 @@ def render_config() -> None:
             default_option,
         )
     if (
-        snapshot.get("run_id")
+        snapshot["is_active"]
         and not st.session_state.start_pending
         and "symbol-universe" not in st.session_state
     ):
@@ -596,6 +598,7 @@ def render_config() -> None:
         or st.session_state.start_pending
     )
 
+    startup_error = None
     if st.session_state.start_pending:
         if (
             not streaming_module.ALPACA_API_KEY
@@ -626,6 +629,7 @@ def render_config() -> None:
                 st.session_state.start_operation = operation
             elif operation["done"]:
                 if operation["error"] is not None:
+                    startup_error = operation["error"]
                     st.session_state.start_pending = False
                     st.session_state.start_operation = None
                 else:
@@ -781,7 +785,9 @@ def render_config() -> None:
                 st.text(status_text)
 
     error_placeholder = st.empty()
-    error_text = " ".join(str(snapshot.get("error") or "").split())
+    error_text = " ".join(
+        str(snapshot.get("error") or startup_error or "").split()
+    )
     if (
         error_text
         and not snapshot["is_active"]
@@ -1311,6 +1317,8 @@ def render_hadoop_console() -> None:
     clear, run_id, _, _, _, _, path, _, _, _, active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("5. Log de almacenamiento (Hadoop HDFS)", width="content")
+        if active and path is not None and path.exists() and path.stat().st_size:
+            CONSOLE_ARROW_COMPONENT(key="console-arrow-hadoop", width="stretch")
     state = get_console_state("hadoop-log-console", run_id)
     records, _, _, _, _ = get_console_buffer_view(run_id, "hadoop", path, state, clear, read_updates=active)
     lines = [format_presentation_log_line(line) for line in records]
@@ -1325,10 +1333,16 @@ def render_airflow_console() -> None:
     """Muestro la consola de orquestación real de Airflow."""
 
     clear, run_id, _, _, _, _, _, path, _, _, active = _get_consoles_context()
-    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        st.subheader("6. Log de orquestación (Airflow)", width="content")
     state = get_console_state("airflow-log-console", run_id)
     records, _, _, _, _ = get_console_buffer_view(run_id, "airflow", path, state, clear, read_updates=active)
+    pandas_started = any(
+        "tarea iniciada" in record and "tarea=pandas_analysis" in record
+        for record in records
+    )
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        st.subheader("6. Log de orquestación (Airflow)", width="content")
+        if active and pandas_started:
+            CONSOLE_ARROW_COMPONENT(key="console-arrow-airflow-pandas", width="stretch")
     lines = [format_presentation_log_line(line) for line in records]
     if not lines and state["line_number"] == 0:
         lines = ["Airflow | esperando tareas posteriores a HDFS."]

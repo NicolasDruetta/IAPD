@@ -174,7 +174,8 @@ def _release_run_resources(run_id: str) -> list[str]:
     errors: list[str] = []
     if _SPARK_MODULE is not None:
         try:
-            _SPARK_MODULE.stop_streaming(run_id, finalize=False)
+            if not _SPARK_MODULE.stop_streaming(run_id, finalize=False):
+                errors.append("Spark: la consulta del RUN sigue activa")
         except Exception as error:
             errors.append(f"Spark: {error}")
             functions.append_console_log(
@@ -203,8 +204,9 @@ def fail_run(run_id: str, error: str, stage: str = "Controller") -> None:
         _FAILED_RUNS.add(run_id)
     service = get_active_service()
     if service is not None and service.get_snapshot().get("run_id") == run_id:
-        service.fail(error, f"error_{stage.lower()}")
+        stop_active_run(f"error_{stage.lower()}", error)
     else:
+        _cancel_pipeline(run_id, f"error_{stage.lower()}")
         append_run_record(
             run_id,
             "run_finished",
@@ -215,7 +217,6 @@ def fail_run(run_id: str, error: str, stage: str = "Controller") -> None:
                 "ended_at": _require_streaming_module().get_utc_timestamp(),
             },
         )
-    _cancel_pipeline(run_id, f"error_{stage.lower()}")
 
 def fail_active_run(error: str) -> None:
     """Finalizo con error el RUN activo cuando falla su inicialización."""
@@ -479,18 +480,17 @@ def release_active_service(service: Any) -> None:
             or (_ACTIVE_SERVICE is not service and registered_service is not service)
         ):
             return
-        if _ACTIVE_SERVICE is service:
-            _ACTIVE_SERVICE = None
-        if getattr(builtins, _ACTIVE_SERVICE_REGISTRY_KEY, None) is service:
-            delattr(builtins, _ACTIVE_SERVICE_REGISTRY_KEY)
-        _KAFKA_PREPARED_RUNS.discard(run_id)
-        _SPARK_PENDING_RUNS.discard(run_id)
-        _SPARK_STARTED_RUNS.discard(run_id)
     functions.append_console_log(
         run_id,
         "controller",
         "Python | liberando recursos...",
     )
+    if str(snapshot.get("end_reason", "")).startswith("error_"):
+        functions.append_console_log(
+            run_id,
+            "controller",
+            f"Python | cancelando RUN | motivo={snapshot.get('end_reason') or 'error_pipeline'}",
+        )
     release_errors = _release_run_resources(run_id)
     wait_for_workers = getattr(service, "wait_for_workers", None)
     if callable(wait_for_workers):
@@ -512,12 +512,14 @@ def release_active_service(service: Any) -> None:
             "Python | ERROR | etapa=Controller | causa="
             + "; ".join(release_errors),
         )
-    if snapshot.get("status") == "Error":
-        functions.append_console_log(
-            run_id,
-            "controller",
-            f"Python | cancelando RUN | motivo={snapshot.get('end_reason') or 'error_pipeline'}",
-        )
+    with _MANAGER_LOCK:
+        if _ACTIVE_SERVICE is service:
+            _ACTIVE_SERVICE = None
+        if getattr(builtins, _ACTIVE_SERVICE_REGISTRY_KEY, None) is service:
+            delattr(builtins, _ACTIVE_SERVICE_REGISTRY_KEY)
+        _KAFKA_PREPARED_RUNS.discard(run_id)
+        _SPARK_PENDING_RUNS.discard(run_id)
+        _SPARK_STARTED_RUNS.discard(run_id)
 
 def request_stop_active_run(end_reason: str) -> None:
     """Solicito la detención inmediata del servicio activo."""
@@ -775,20 +777,17 @@ def start_run(
         _KAFKA_MODULE.initialize_run(run_id)
         return _ACTIVE_SERVICE
 
-def stop_active_run(end_reason: str) -> None:
+def stop_active_run(end_reason: str, error: str | None = None) -> None:
     """Detengo el único RUN administrado por el controlador."""
 
     global _LAST_STOPPED_SNAPSHOT
     service = get_active_service()
-    try:
-        if service is not None:
+    if service is not None:
+        if error is None:
             service.stop(end_reason)
-            _LAST_STOPPED_SNAPSHOT = service.get_snapshot()
-    finally:
-        if service is not None:
-            release_active_service(service)
-        if _KAFKA_MODULE is not None:
-            _KAFKA_MODULE.reset_producer()
+        else:
+            service.fail(error, end_reason)
+        _LAST_STOPPED_SNAPSHOT = service.get_snapshot()
 
 def start_run_async(
     operation: dict[str, Any],
