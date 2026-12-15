@@ -36,36 +36,6 @@ def _distinct(text: str, pattern: str) -> list[str]:
 
     return list(dict.fromkeys(re.findall(pattern, text)))
 
-def _execution_notice(snapshot: dict[str, Any]) -> str:
-    """Construyo el resumen de la ejecución activa o de la última ejecución."""
-
-    if snapshot.get("is_active"):
-        elapsed_text = renders.format_elapsed_time(snapshot.get("started_at"))
-        return (
-            "Stream en tiempo real activo. "
-            f"Tiempo de ejecución: {elapsed_text}. "
-            "Mostrando los datos confirmados hasta este momento."
-        )
-    started_at = snapshot.get("started_at")
-    ended_at = snapshot.get("ended_at") or started_at
-    started_text = renders.format_presentation_timestamp(started_at)
-    elapsed_text = renders.format_elapsed_time(started_at, ended_at)
-    status = snapshot.get("status") or "Listo"
-    if status == "Error":
-        status_text = "Finalizado con error."
-    elif status == "Detenido" and snapshot.get("end_reason") == "manual_stop":
-        status_text = "Detenido manualmente."
-    elif status == "Completado":
-        status_text = "Finalizado correctamente."
-    else:
-        status_text = f"{status}."
-    return (
-        f"Datos de la última ejecución: {started_text}. "
-        f"Duración: {elapsed_text}. {status_text} "
-        f"Fecha de mercado: {snapshot.get('historical_date') or '-'}. "
-        f"RUN ID: {snapshot.get('run_id') or '-'}"
-    )
-
 def _cluster_state(spark_log: str) -> dict[str, Any]:
     """Obtengo Workers, Executors, Stages y Tasks observados por Spark."""
 
@@ -139,22 +109,48 @@ def _snapshot_data() -> dict[str, Any]:
     )
     downloaded = int(snapshot.get("downloaded_event_count") or 0)
     published = _last_int(kafka_log, r"\| total=(\d+)")
+    run_status = snapshot.get("status") or "Listo para ejecutar"
+    run_active = bool(snapshot.get("is_active"))
+    end_reason = str(snapshot.get("end_reason") or "")
+
+    if run_active:
+        controller_message = "Pipeline en ejecución"
+        controller_status_class = "arq-status-running"
+    elif run_status == "Error":
+        controller_message = "Ejecución finalizada por error"
+        controller_status_class = "arq-status-error"
+    elif run_status == "Completado":
+        controller_message = "Ejecución finalizada sin errores"
+        controller_status_class = "arq-status-idle"
+    else:
+        controller_message = "Esperando inicio de ejecución"
+        controller_status_class = "arq-status-idle"
+
+    if run_status == "Error":
+        download_message = (
+            "Descarga finalizada por error"
+            if end_reason == "error_alpaca"
+            else "Descarga detenida por error del pipeline"
+        )
+        download_status_class = "arq-status-error"
+    elif run_active and run_status in {"Descargando histórico", "Reproduciendo"}:
+        download_message = "Descarga en curso"
+        download_status_class = "arq-status-running"
+    elif run_status in {"Completado", "Finalizando"}:
+        download_message = "Descarga finalizada"
+        download_status_class = "arq-status-idle"
+    elif run_status == "Detenido":
+        download_message = "Descarga detenida"
+        download_status_class = "arq-status-idle"
+    else:
+        download_message = "Esperando inicio de descarga"
+        download_status_class = "arq-status-idle"
+
     return {
-        "run_id": run_id or "-",
-        "historical_date": snapshot.get("historical_date") or "-",
-        "status": "Ejecutando" if snapshot.get("is_active") else snapshot.get("status", "Listo"),
-        "status_style": (
-            "arq-running"
-            if snapshot.get("is_active")
-            else "arq-error"
-            if snapshot.get("status") == "Error"
-            else "arq-stopped"
-            if snapshot.get("status") == "Detenido"
-            else "arq-success"
-        ),
-        "error_text": " ".join(str(snapshot.get("error") or "").split()),
-        "execution_notice": _execution_notice(snapshot),
-        "active": bool(snapshot.get("is_active")),
+        "controller_message": controller_message,
+        "controller_status_class": controller_status_class,
+        "download_message": download_message,
+        "download_status_class": download_status_class,
         "downloaded": downloaded,
         "published": published,
         "pending": max(0, downloaded - published),

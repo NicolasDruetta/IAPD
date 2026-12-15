@@ -550,6 +550,7 @@ def render_config() -> None:
             horizontal_alignment="left",
             vertical_alignment="bottom",
             gap="small",
+            key="pipeline-actions",
         ):
             start_clicked = st.button(
                 "⟳ Iniciando..."
@@ -2018,6 +2019,8 @@ render_controller_console = st.fragment(render_controller_console, run_every="1s
 render_alpaca_console = st.fragment(render_alpaca_console, run_every="3s")
 render_kafka_console = st.fragment(render_kafka_console, run_every="3s")
 render_spark_console = st.fragment(render_spark_console, run_every="3s")
+render_hadoop_console = st.fragment(render_hadoop_console, run_every="3s")
+render_airflow_console = st.fragment(render_airflow_console, run_every="3s")
 render_pandas_console = st.fragment(render_pandas_console, run_every="3s")
 render_postgresql_console = st.fragment(render_postgresql_console, run_every="3s")
 render_info = st.fragment(render_info, run_every="3s")

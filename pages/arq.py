@@ -37,19 +37,19 @@ ARQ_COMPONENT = st.components.v2.component(
     name="apache_big_data_lab.arq_architecture",
     html=r"""
 <div id="arq" class="arq-page">
+    <div class="arq-scroll-top" aria-hidden="true">
+        <div class="arq-scroll-top-content">
+        </div>
+    </div>
     <div class="arq-flow">
     <section class="arq-card">
         <h3>
-            Controller — Python
+            Controller (Python)
         </h3>
         <p class="arq-subtitle">
             Coordina el ciclo de ejecución del sistema
         </p>
-        <p class="arq-green">
-            RUN activo:
-            <span data-field="active_text">
-            </span>
-            · Heartbeat persistido
+        <p class="arq-stage-status" data-field="controller_status">
         </p>
     </section>
     <div class="arq-arrow">
@@ -57,7 +57,7 @@ ARQ_COMPONENT = st.components.v2.component(
     </div>
     <section class="arq-card arq-purple">
         <h3>
-            Alpaca
+            Alpaca API
         </h3>
         <p class="arq-subtitle">
             Descarga de datos bursátiles históricos
@@ -67,7 +67,7 @@ ARQ_COMPONENT = st.components.v2.component(
             </span>
             registros descargados
         </strong>
-        <p data-field="download_status">
+        <p class="arq-stage-status arq-download-status" data-field="download_status">
         </p>
     </section>
     <div class="arq-arrow">
@@ -75,7 +75,7 @@ ARQ_COMPONENT = st.components.v2.component(
     </div>
     <section class="arq-card arq-purple">
         <h3>
-            Memoria — Buffer de datos
+            Memoria
         </h3>
         <p class="arq-subtitle">
             Almacena temporalmente los eventos descargados
@@ -102,7 +102,7 @@ ARQ_COMPONENT = st.components.v2.component(
     </div>
     <section class="arq-card arq-purple">
         <h3>
-            Apache Kafka
+            Kafka
         </h3>
         <p class="arq-subtitle">
             Publicación y distribución de eventos
@@ -128,7 +128,7 @@ ARQ_COMPONENT = st.components.v2.component(
     </div>
     <section class="arq-card arq-green">
         <h3>
-            Streaming — Stream Replay
+            Streaming
         </h3>
         <p class="arq-subtitle">
             Reproducción cronológica de eventos históricos
@@ -144,7 +144,7 @@ ARQ_COMPONENT = st.components.v2.component(
     </div>
     <section class="arq-card arq-spark">
         <h3>
-            Apache Spark — Structured Streaming
+            Spark
         </h3>
         <p class="arq-subtitle">
             Procesamiento distribuido mediante microbatches
@@ -307,7 +307,7 @@ ARQ_COMPONENT = st.components.v2.component(
     </div>
     <section class="arq-card arq-green">
         <h3>
-            Apache Parquet
+            Parquet
         </h3>
         <p class="arq-subtitle">
             Formato de los archivos almacenados en HDFS
@@ -328,7 +328,7 @@ ARQ_COMPONENT = st.components.v2.component(
     </div>
     <section class="arq-card arq-purple">
         <h3>
-            Apache Airflow
+            Airflow
         </h3>
         <p class="arq-subtitle">
             Orquestación posterior a la disponibilidad de Parquet
@@ -453,6 +453,23 @@ ARQ_COMPONENT = st.components.v2.component(
     isolate_styles=False,
     js=r"""
 export default function ({ parentElement, data }) {
+    const flow = parentElement.querySelector(".arq-flow");
+    const topScrollbar = parentElement.querySelector(".arq-scroll-top");
+    const topScrollbarContent = parentElement.querySelector(
+        ".arq-scroll-top-content",
+    );
+    topScrollbarContent.style.width = flow.scrollWidth + "px";
+    topScrollbar.scrollLeft = flow.scrollLeft;
+    if (!parentElement.__arqScrollSyncInitialized) {
+        topScrollbar.addEventListener("scroll", () => {
+            flow.scrollLeft = topScrollbar.scrollLeft;
+        });
+        flow.addEventListener("scroll", () => {
+            topScrollbar.scrollLeft = flow.scrollLeft;
+        });
+        parentElement.__arqScrollSyncInitialized = true;
+    }
+
     const setText = (field, value) => {
         const element = parentElement.querySelector(
             '[data-field="' + field + '"]',
@@ -462,21 +479,22 @@ export default function ({ parentElement, data }) {
     Object.entries(data).forEach(([field, value]) => {
         if (typeof value !== "object") setText(field, value);
     });
-    const status = parentElement.querySelector('[data-field="status"]');
-    if (status) {
-        status.className = data.status_style || "";
-    }
-    const errorNotice = parentElement.querySelector(
-        '[data-field="error_notice"]',
+    setText("controller_status", data.controller_message);
+    const controllerStatus = parentElement.querySelector(
+        '[data-field="controller_status"]',
     );
-    if (errorNotice) {
-        errorNotice.hidden = !data.error_text;
+    if (controllerStatus) {
+        controllerStatus.className = "arq-stage-status "
+            + (data.controller_status_class || "");
     }
-    setText("active_text", data.active ? "sí" : "no");
-    setText(
-        "download_status",
-        data.active ? "Descarga en curso" : "Último estado persistido",
+    setText("download_status", data.download_message);
+    const downloadStatus = parentElement.querySelector(
+        '[data-field="download_status"]',
     );
+    if (downloadStatus) {
+        downloadStatus.className = "arq-stage-status arq-download-status "
+            + (data.download_status_class || "");
+    }
     setText("postgres_metrics", data.postgres?.metrics ?? 0);
     setText("postgres_answers", data.postgres?.answers ?? 0);
     setText("postgres_updates", data.postgres?.updates ?? 0);

@@ -164,10 +164,13 @@ def count_processed_data(path: Path | None, console_name: str) -> int:
         return max(totals, default=0)
     if console_name == "spark":
         return sum(
-            int(value)
+            int(valid_count) - int(duplicates)
             for line in lines
-            if "LOAD |" in line and "estado=completado" in line
-            for value in re.findall(r"registros=(\d+)", line)
+            if "SPARK DRIVER | TRANSFORM |" in line
+            for valid_count, duplicates in re.findall(
+                r"validos=(\d+).*?duplicados_eliminados=(\d+)",
+                line,
+            )
         )
     if console_name == "pandas":
         return sum(

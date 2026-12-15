@@ -21,6 +21,8 @@ services:
       AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "1"
+      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
       HDFS_WEB_URL: http://namenode:9870
     links:
       - namenode
@@ -48,6 +50,8 @@ services:
       AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "1"
+      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
       HDFS_WEB_URL: http://namenode:9870
     links:
       - namenode
@@ -66,6 +70,8 @@ services:
       AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-webserver:8080/execution/
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "1"
+      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
       HDFS_WEB_URL: http://namenode:9870
     links:
       - namenode
@@ -90,6 +96,8 @@ services:
       AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "1"
+      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
       HDFS_WEB_URL: http://namenode:9870
     links:
       - namenode
@@ -383,7 +391,7 @@ services:
       POSTGRES_USER: bigdata
       SPARK_BLOCK_MANAGER_PORT: "4042"
       SPARK_DRIVER_HOST: spark-driver
-      SPARK_DRIVER_MEMORY: 2g
+      SPARK_DRIVER_MEMORY: 1g
       SPARK_DRIVER_PORT: "4041"
       SPARK_EXECUTOR_MEMORY: 512m
       SPARK_MASTER_URL: spark://spark-master:7077
