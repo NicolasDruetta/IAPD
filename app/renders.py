@@ -390,6 +390,8 @@ def initialize_state(system_theme: dict[str, Any] | None = None) -> None:
 def render_header() -> None:
     """Muestro el encabezado general del laboratorio."""
 
+    _update_periodic_refresh_state()
+
     st.markdown('<div id="top"></div>', unsafe_allow_html=True)
     icon_path = Path(__file__).parent.parent / "assets" / "icon.png"
     theme_key = "theme-dark" if st.session_state.dark_mode else "theme-light"
@@ -433,6 +435,54 @@ def render_header() -> None:
     st.subheader("Stream replay y procesamiento distribuido de datos bursátiles con persistencia.")
     st.write("**Pipeline:** Controller (Python) → Alpaca API → Memoria → Kafka → Streaming → Spark → Hadoop HDFS → Parquet → Airflow → Pandas → PostgreSQL → Streamlit.")
     st.caption("Materia: Procesamiento de Datos, TP2. Autor: Nicolás Druetta. Año: 2026.")
+
+def _update_periodic_refresh_state() -> bool:
+    """Conservo activo el refresco solo mientras se inicia o procesa un RUN."""
+
+    controller_module = load_page_module("01_python_controller")
+    streaming_module = load_page_module("02_alpaca_stream")
+    controller_module.configure_streaming_module(streaming_module)
+    snapshot = controller_module.get_run_snapshot()
+    refresh_active = bool(
+        snapshot.get("is_active")
+        or st.session_state.get("start_pending")
+        or st.session_state.get("stop_pending")
+    )
+    st.session_state["run_periodic_refresh_active"] = refresh_active
+    return refresh_active
+
+def is_run_periodic_refresh_active() -> bool:
+    """Consulto el estado actual del RUN para detener los fragmentos programados."""
+
+    controller_module = load_page_module("01_python_controller")
+    snapshot = controller_module.get_run_snapshot()
+    return bool(
+        snapshot.get("is_active")
+        or st.session_state.get("start_pending")
+        or st.session_state.get("stop_pending")
+    )
+
+def _scheduled_fragment(
+    function: Any,
+    run_every: str,
+    stop_when_inactive: bool = False,
+) -> Any:
+    """Ejecuto los fragmentos a su frecuencia original solo durante un RUN."""
+
+    def render_scheduled() -> None:
+        if stop_when_inactive and not is_run_periodic_refresh_active():
+            st.rerun(scope="app")
+        function()
+
+    scheduled = st.fragment(render_scheduled, run_every=run_every)
+
+    def render() -> None:
+        if st.session_state.get("run_periodic_refresh_active", False):
+            scheduled()
+        else:
+            function()
+
+    return render
 
 def render_config() -> None:
     """Muestro la configuración y coordino el estado del RUN."""
@@ -1322,6 +1372,10 @@ def render_hadoop_console() -> None:
         st.caption(f"Operaciones confirmadas: **{state['line_number']}**.")
         st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "05_apache_hadoop_log.txt", mime="text/plain", key=f"download-hadoop-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
     render_log_console(lines, "hadoop-log-console")
+    st.caption(
+        "**[HDFS NameNode ?](http://localhost:9870)** &nbsp;-&nbsp; "
+        "**[HDFS Explorer ?](http://localhost:9870/explorer.html)**"
+    )
 
 def render_airflow_console() -> None:
     """Muestro la consola de orquestación real de Airflow."""
@@ -1344,6 +1398,7 @@ def render_airflow_console() -> None:
         st.caption(f"Estados registrados: **{state['line_number']}**.")
         st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "06_apache_airflow_log.txt", mime="text/plain", key=f"download-airflow-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
     render_log_console(lines, "airflow-log-console")
+    st.caption("**[Airflow DAGs ?](http://localhost:8083)**")
 
 def render_pandas_console() -> None:
     """Muestro la consola de análisis de Pandas."""
@@ -2013,16 +2068,16 @@ def _refresh_heartbeat_display(
 
 ### Intervalos de refresco.
 
-render_heartbeat = st.fragment(render_heartbeat, run_every="3s")
-render_config = st.fragment(render_config, run_every="3s")
-render_controller_console = st.fragment(render_controller_console, run_every="1s") # Especial: 1s.
-render_alpaca_console = st.fragment(render_alpaca_console, run_every="3s")
-render_kafka_console = st.fragment(render_kafka_console, run_every="3s")
-render_spark_console = st.fragment(render_spark_console, run_every="3s")
-render_hadoop_console = st.fragment(render_hadoop_console, run_every="3s")
-render_airflow_console = st.fragment(render_airflow_console, run_every="3s")
-render_pandas_console = st.fragment(render_pandas_console, run_every="3s")
-render_postgresql_console = st.fragment(render_postgresql_console, run_every="3s")
-render_info = st.fragment(render_info, run_every="3s")
-render_questions = st.fragment(render_questions, run_every="3s")
-render_charts = st.fragment(render_charts, run_every="3s")
+render_heartbeat = _scheduled_fragment(render_heartbeat, "3s")
+render_config = _scheduled_fragment(render_config, "3s")
+render_controller_console = _scheduled_fragment(render_controller_console, "1s", stop_when_inactive=True) # Especial: 1s.
+render_alpaca_console = _scheduled_fragment(render_alpaca_console, "3s")
+render_kafka_console = _scheduled_fragment(render_kafka_console, "3s")
+render_spark_console = _scheduled_fragment(render_spark_console, "3s")
+render_hadoop_console = _scheduled_fragment(render_hadoop_console, "3s")
+render_airflow_console = _scheduled_fragment(render_airflow_console, "3s")
+render_pandas_console = _scheduled_fragment(render_pandas_console, "3s")
+render_postgresql_console = _scheduled_fragment(render_postgresql_console, "3s")
+render_info = _scheduled_fragment(render_info, "3s")
+render_questions = _scheduled_fragment(render_questions, "3s")
+render_charts = _scheduled_fragment(render_charts, "3s")

@@ -15,7 +15,6 @@ import urllib.parse
 import urllib.request
 
 from app import functions
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -225,7 +224,6 @@ class AlpacaStreamingService:
         self._end_reason: str | None = None
         self._error: str | None = None
         self._event_count = 0
-        self._events: deque[AlpacaEvent] = deque()
         self._feed = feed
         self._finished = False
         self._finishing = False
@@ -593,18 +591,19 @@ class AlpacaStreamingService:
                 event.to_record(self._run_id)
                 for event in events
             ]
-            self._events.extend(events)
             self._event_count += len(events)
             self._market_timestamp = events[-1].timestamp
             self._replay_position += len(events)
             self._status = "Reproduciendo"
             self._replay_batch_number += 1
-            for record in stream_records:
-                functions.append_console_log(
-                    self._run_id,
-                    "alpaca",
-                    event_from_record(record).to_display_line(),
-                )
+            functions.append_console_log(
+                self._run_id,
+                "alpaca",
+                [
+                    event_from_record(record).to_display_line()
+                    for record in stream_records
+                ],
+            )
             trade_count = sum(
                 event.event_type == "TRADE" for event in events
             )

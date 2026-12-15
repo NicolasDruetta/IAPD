@@ -3,6 +3,7 @@
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from app import functions
@@ -89,3 +90,106 @@ def trigger_batch(run_id: str, batch_id: int) -> bool:
         f"AIRFLOW | DAG iniciado | dag={DAG_ID} | batch_id={batch_id} | estado=queued",
     )
     return True
+
+def cancel_run(run_id: str) -> None:
+    """Cancelo solo los DAG Runs y tareas pendientes o activas de un RUN."""
+
+    token = _get_token()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    run_id_prefix = f"iapd_{run_id}_"
+    offset = 0
+    limit = 100
+
+    while True:
+        query = urllib.parse.urlencode({"limit": limit, "offset": offset})
+        request = urllib.request.Request(
+            f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns?{query}",
+            headers=headers,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                dag_runs = json.load(response).get("dag_runs", [])
+        except (OSError, urllib.error.URLError, ValueError) as error:
+            raise RuntimeError(
+                f"No se pudieron consultar los DAG Runs de Airflow: {error}"
+            ) from error
+
+        if not dag_runs:
+            break
+
+        for dag_run in dag_runs:
+            dag_run_id = str(dag_run.get("dag_run_id") or "")
+            if not dag_run_id.startswith(run_id_prefix):
+                continue
+            if dag_run.get("state") not in {"queued", "running"}:
+                continue
+
+            encoded_run_id = urllib.parse.quote(dag_run_id, safe="")
+            task_request = urllib.request.Request(
+                f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns/"
+                f"{encoded_run_id}/taskInstances?limit=100",
+                headers=headers,
+            )
+            try:
+                with urllib.request.urlopen(task_request, timeout=15) as response:
+                    task_instances = json.load(response).get(
+                        "task_instances",
+                        [],
+                    )
+            except (OSError, urllib.error.URLError, ValueError) as error:
+                raise RuntimeError(
+                    f"No se pudieron consultar las tareas de Airflow "
+                    f"para {dag_run_id}: {error}"
+                ) from error
+
+            patch_dag_run = urllib.request.Request(
+                f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns/"
+                f"{encoded_run_id}",
+                data=json.dumps({"state": "failed"}).encode("utf-8"),
+                headers=headers,
+                method="PATCH",
+            )
+            try:
+                with urllib.request.urlopen(patch_dag_run, timeout=15):
+                    pass
+            except (OSError, urllib.error.URLError, ValueError) as error:
+                raise RuntimeError(
+                    f"No se pudo cancelar el DAG Run {dag_run_id}: {error}"
+                ) from error
+
+            for task_instance in task_instances:
+                if task_instance.get("state") not in {
+                    "queued",
+                    "running",
+                    "scheduled",
+                    "deferred",
+                    "up_for_retry",
+                    "up_for_reschedule",
+                }:
+                    continue
+                task_id = urllib.parse.quote(
+                    str(task_instance.get("task_id") or ""),
+                    safe="",
+                )
+                patch_task = urllib.request.Request(
+                    f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns/"
+                    f"{encoded_run_id}/taskInstances/{task_id}",
+                    data=json.dumps({"new_state": "failed"}).encode("utf-8"),
+                    headers=headers,
+                    method="PATCH",
+                )
+                try:
+                    with urllib.request.urlopen(patch_task, timeout=15):
+                        pass
+                except (OSError, urllib.error.URLError, ValueError) as error:
+                    raise RuntimeError(
+                        f"No se pudo cancelar la tarea {task_id} "
+                        f"del DAG Run {dag_run_id}: {error}"
+                    ) from error
+
+        if len(dag_runs) < limit:
+            break
+        offset += len(dag_runs)

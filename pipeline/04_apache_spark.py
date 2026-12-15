@@ -621,6 +621,14 @@ def stop_streaming(
             deadline = time.monotonic() + 5
             while query.isActive and time.monotonic() < deadline:
                 time.sleep(0.1)
+            if query.isActive:
+                functions.append_console_log(
+                    run_id,
+                    "spark",
+                    "ERROR | STOP | cierre Spark: la consulta sigue activa "
+                    "después del timeout de 5 segundos.",
+                )
+                return False
         except Exception as error:
             error_text = str(error)
             if "stopped SparkContext" not in error_text:

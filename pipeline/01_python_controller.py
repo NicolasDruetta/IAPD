@@ -151,17 +151,14 @@ def append_run_state(service: Any) -> None:
 def _cancel_pipeline(run_id: str, reason: str) -> None:
     """Cancelo las etapas del RUN sin detener los servicios compartidos."""
 
-    if _SPARK_MODULE is not None:
-        try:
-            _SPARK_MODULE.stop_streaming(run_id, finalize=False)
-        except Exception as error:
-            functions.append_console_log(
-                run_id,
-                "controller",
-                f"Python | error al detener Spark durante la cancelación | {error}",
-            )
-    if _KAFKA_MODULE is not None:
-        _KAFKA_MODULE.reset_producer()
+    release_errors = _release_run_resources(run_id)
+    if release_errors:
+        functions.append_console_log(
+            run_id,
+            "controller",
+            "Python | ERROR | etapa=Controller | causa="
+            + "; ".join(release_errors),
+        )
     functions.append_console_log(
         run_id,
         "controller",
@@ -193,6 +190,12 @@ def _release_run_resources(run_id: str) -> list[str]:
                 "controller",
                 f"Python | error al liberar Kafka | {error}",
             )
+    airflow_module = sys.modules.get("06_apache_airflow")
+    if airflow_module is not None:
+        try:
+            airflow_module.cancel_run(run_id)
+        except Exception as error:
+            errors.append(f"Airflow: {error}")
     return errors
 
 def fail_run(run_id: str, error: str, stage: str = "Controller") -> None:

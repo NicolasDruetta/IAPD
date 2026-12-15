@@ -42,372 +42,382 @@ ARQ_COMPONENT = st.components.v2.component(
         </div>
     </div>
     <div class="arq-flow">
-    <section class="arq-card">
-        <h3>
-            Controller (Python)
-        </h3>
-        <p class="arq-subtitle">
-            Coordina el ciclo de ejecución del sistema
-        </p>
-        <p class="arq-stage-status" data-field="controller_status">
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-purple">
-        <h3>
-            Alpaca API
-        </h3>
-        <p class="arq-subtitle">
-            Descarga de datos bursátiles históricos
-        </p>
-        <strong>
-            <span data-field="downloaded">
-            </span>
-            registros descargados
-        </strong>
-        <p class="arq-stage-status arq-download-status" data-field="download_status">
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-purple">
-        <h3>
-            Memoria
-        </h3>
-        <p class="arq-subtitle">
-            Almacena temporalmente los eventos descargados
-        </p>
-        <div class="arq-progress">
-            <i data-field="progress">
-            </i>
-        </div>
-        <div class="arq-split">
-            <span class="arq-green">
-                <span data-field="published">
-                </span>
-                publicados
-            </span>
-            <span class="arq-amber">
-                <span data-field="pending">
-                </span>
-                pendientes
-            </span>
-        </div>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-purple">
-        <h3>
-            Kafka
-        </h3>
-        <p class="arq-subtitle">
-            Publicación y distribución de eventos
-        </p>
-        <div class="arq-nested">
-            <b>
-                Topic — Datos bursátiles
-            </b>
-            <div class="arq-grid-3" data-partitions>
+        <section class="arq-card">
+            <div class="arq-card-header">
+                <h3>Controller (Python)</h3>
+                <p class="arq-stage-status" data-stage-status="controller"></p>
             </div>
-        </div>
-        <p class="arq-green">
-            <span data-field="published">
-            </span>
-            eventos publicados ·
-            <span data-field="batches">
-            </span>
-            lotes confirmados
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-green">
-        <h3>
-            Streaming
-        </h3>
-        <p class="arq-subtitle">
-            Reproducción cronológica de eventos históricos
-        </p>
-        <p>
-            Hora bursátil observada:
-            <span data-field="market_time">
-            </span>
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-spark">
-        <h3>
-            Spark
-        </h3>
-        <p class="arq-subtitle">
-            Procesamiento distribuido mediante microbatches
-        </p>
-        <div class="arq-nested">
-            <h4>
-                Micro-batch
-                <span data-field="microbatch">
-                </span>
-            </h4>
-            <p class="arq-muted">
-                Particiones de la etapa actual
-            </p>
-            <div class="arq-grid-8">
-                <div>
-                    P1
-                </div>
-                <div>
-                    P2
-                </div>
-                <div>
-                    P3
-                </div>
-                <div>
-                    P4
-                </div>
-                <div>
-                    P5
-                </div>
-                <div>
-                    P6
-                </div>
-                <div>
-                    P7
-                </div>
-                <div>
-                    P8
-                </div>
-            </div>
-        </div>
-        <div class="arq-spark-layout">
-            <div class="arq-driver">
-                <h4>
-                    Driver
-                </h4>
+            <div class="arq-card-body">
                 <p class="arq-subtitle">
-                    Coordina la aplicación de Spark
+                    Coordina el ciclo de ejecución del sistema
                 </p>
-                <div class="arq-process">
-                    <b>
-                        SparkSession
-                    </b>
-                    <small>
-                        Interfaz de alto nivel
-                    </small>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-purple">
+            <div class="arq-card-header">
+                <h3>Alpaca API</h3>
+                <p class="arq-stage-status arq-download-status" data-stage-status="alpaca"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Descarga de datos bursátiles históricos
+                </p>
+                <strong>
+                    <span data-field="downloaded">
+                    </span>
+                    registros descargados
+                </strong>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-purple">
+            <div class="arq-card-header">
+                <h3>Memoria</h3>
+                <p class="arq-stage-status" data-stage-status="memory"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Almacena temporalmente los eventos descargados
+                </p>
+                <div class="arq-progress">
+                    <i data-field="progress">
+                    </i>
                 </div>
-                <div class="arq-process">
-                    <b>
-                        SparkContext
-                    </b>
-                    <small>
-                        Conexión con el clúster
-                    </small>
+                <div class="arq-split">
+                    <span class="arq-green">
+                        <span data-field="published">
+                        </span>
+                        publicados
+                    </span>
+                    <span class="arq-amber">
+                        <span data-field="pending">
+                        </span>
+                        pendientes
+                    </span>
                 </div>
-                <div class="arq-process">
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-purple">
+            <div class="arq-card-header">
+                <h3>Kafka</h3>
+                <p class="arq-stage-status" data-stage-status="kafka"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Publicación y distribución de eventos
+                </p>
+                <div class="arq-nested">
                     <b>
-                        Job
+                        Topic — Datos bursátiles
                     </b>
-                    <small>
-                        Trabajo solicitado por una acción
-                    </small>
-                </div>
-                <div class="arq-process">
-                    <b>
-                        DAG Scheduler
-                    </b>
-                    <small>
-                        Dependencias y Stages
-                    </small>
-                </div>
-                <div class="arq-process">
-                    <b>
-                        DAG de Stages
-                    </b>
-                    <div class="arq-log" data-field="stages">
+                    <div class="arq-grid-3" data-partitions>
                     </div>
                 </div>
-                <div class="arq-process">
-                    <b>
-                        Task Scheduler
-                    </b>
-                    <small>
-                        Asignación según recursos disponibles
-                    </small>
-                </div>
-                <div class="arq-process">
-                    <b>
-                        Scheduler Backend
-                    </b>
-                    <small>
-                        Envío de Tasks a Executors
-                    </small>
-                </div>
-            </div>
-            <div class="arq-manager">
-                <h4>
-                    Cluster Manager
-                </h4>
-                <b>
-                    Spark Master
-                </b>
-                <p class="arq-muted">
-                    Workers observados:
-                    <span data-field="worker_count">
+                <p class="arq-green">
+                    <span data-field="published">
                     </span>
-                    <br>
-                    Executors observados:
-                    <span data-field="executor_count">
+                    eventos publicados ·
+                    <span data-field="batches">
                     </span>
-                    <br>
-                    Cores verificables: No disponible
+                    lotes confirmados
                 </p>
             </div>
-        </div>
-        <div class="arq-workers" data-workers>
-        </div>
-        <p class="arq-amber">
-            Tasks observadas:
-            <span data-field="task_count">
-            </span>
-            · asignación física Core/Thread no disponible en el estado persistido.
-        </p>
-        <p class="arq-muted">
-            Registros procesados:
-            <span data-field="processed">
-            </span>
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-green">
-        <h3>
-            Hadoop HDFS
-        </h3>
-        <p class="arq-subtitle">
-            Almacenamiento distribuido de los resultados de Spark
-        </p>
-        <strong>
-            <span data-field="hdfs_batches">
-            </span>
-            fragmentos confirmados
-        </strong>
-        <p class="arq-green">
-            Escrituras verificadas en HDFS
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-green">
-        <h3>
-            Parquet
-        </h3>
-        <p class="arq-subtitle">
-            Formato de los archivos almacenados en HDFS
-        </p>
-        <strong>
-            <span data-field="parquet_batches">
-            </span>
-            archivos Parquet confirmados
-        </strong>
-        <p class="arq-green">
-            Registros escritos:
-            <span data-field="processed">
-            </span>
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-purple">
-        <h3>
-            Airflow
-        </h3>
-        <p class="arq-subtitle">
-            Orquestación posterior a la disponibilidad de Parquet
-        </p>
-        <strong>
-            <span data-field="airflow_tasks">
-            </span>
-            tareas finalizadas
-        </strong>
-        <p class="arq-green">
-            Dependencias y estados reales del DAG
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-blue">
-        <h3>
-            Pandas
-        </h3>
-        <p class="arq-subtitle">
-            Lectura, agregación y análisis estadístico
-        </p>
-        <strong>
-            <span data-field="symbols">
-            </span>
-            símbolos ·
-            <span data-field="correlations">
-            </span>
-            correlaciones
-        </strong>
-        <p class="arq-green">
-            Registros analizados:
-            <span data-field="analyzed">
-            </span>
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card arq-blue">
-        <h3>
-            PostgreSQL
-        </h3>
-        <p class="arq-subtitle">
-            Persistencia de métricas y resultados estadísticos
-        </p>
-        <strong>
-            <span data-field="postgres_metrics">
-            </span>
-            métricas ·
-            <span data-field="postgres_answers">
-            </span>
-            respuestas ·
-            <span data-field="postgres_updates">
-            </span>
-            actualizaciones
-        </strong>
-        <p class="arq-green">
-            Persistencia observada en el log
-        </p>
-    </section>
-    <div class="arq-arrow">
-        ↓
-    </div>
-    <section class="arq-card">
-        <h3>
-            Streamlit
-        </h3>
-        <p class="arq-subtitle">
-            Lectura de resultados y actualización de la interfaz
-        </p>
-        <strong>
-            Información · Gráficos · Preguntas de investigación
-        </strong>
-        <p class="arq-green">
-            Visualización activa
-        </p>
-    </section>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-green">
+            <div class="arq-card-header">
+                <h3>Streaming</h3>
+                <p class="arq-stage-status" data-stage-status="streaming"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Reproducción cronológica de eventos históricos
+                </p>
+                <p>
+                    Hora bursátil observada:
+                    <span data-field="market_time">
+                    </span>
+                </p>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-spark">
+            <div class="arq-card-header">
+                <h3>Spark</h3>
+                <p class="arq-stage-status" data-stage-status="spark"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Procesamiento distribuido mediante microbatches
+                </p>
+                <div class="arq-nested">
+                    <h4>
+                        Micro-batch
+                        <span data-field="microbatch">
+                        </span>
+                    </h4>
+                    <p class="arq-muted">
+                        Particiones de la etapa actual
+                    </p>
+                    <div class="arq-grid-8">
+                        <div>
+                            P1
+                        </div>
+                        <div>
+                            P2
+                        </div>
+                        <div>
+                            P3
+                        </div>
+                        <div>
+                            P4
+                        </div>
+                        <div>
+                            P5
+                        </div>
+                        <div>
+                            P6
+                        </div>
+                        <div>
+                            P7
+                        </div>
+                        <div>
+                            P8
+                        </div>
+                    </div>
+                </div>
+                <div class="arq-spark-layout">
+                    <div class="arq-driver">
+                        <h4>
+                            Driver
+                        </h4>
+                        <p class="arq-subtitle">
+                            Coordina la aplicación de Spark
+                        </p>
+                        <div class="arq-process">
+                            <b>
+                                SparkSession
+                            </b>
+                            <small>
+                                Interfaz de alto nivel
+                            </small>
+                        </div>
+                        <div class="arq-process">
+                            <b>
+                                SparkContext
+                            </b>
+                            <small>
+                                Conexión con el clúster
+                            </small>
+                        </div>
+                        <div class="arq-process">
+                            <b>
+                                Job
+                            </b>
+                            <small>
+                                Trabajo solicitado por una acción
+                            </small>
+                        </div>
+                        <div class="arq-process">
+                            <b>
+                                DAG Scheduler
+                            </b>
+                            <small>
+                                Dependencias y Stages
+                            </small>
+                        </div>
+                        <div class="arq-process">
+                            <b>
+                                DAG de Stages
+                            </b>
+                            <div class="arq-log" data-field="stages">
+                            </div>
+                        </div>
+                        <div class="arq-process">
+                            <b>
+                                Task Scheduler
+                            </b>
+                            <small>
+                                Asignación según recursos disponibles
+                            </small>
+                        </div>
+                        <div class="arq-process">
+                            <b>
+                                Scheduler Backend
+                            </b>
+                            <small>
+                                Envío de Tasks a Executors
+                            </small>
+                        </div>
+                    </div>
+                    <div class="arq-manager">
+                        <h4>
+                            Cluster Manager
+                        </h4>
+                        <b>
+                            Spark Master
+                        </b>
+                        <p class="arq-muted">
+                            Workers observados:
+                            <span data-field="worker_count">
+                            </span>
+                            <br>
+                            Executors observados:
+                            <span data-field="executor_count">
+                            </span>
+                            <br>
+                            Cores verificables: No disponible
+                        </p>
+                    </div>
+                </div>
+                <div class="arq-workers" data-workers>
+                </div>
+                <p class="arq-amber">
+                    Tasks observadas:
+                    <span data-field="task_count">
+                    </span>
+                    · asignación física Core/Thread no disponible en el estado persistido.
+                </p>
+                <p class="arq-muted">
+                    Registros procesados:
+                    <span data-field="processed">
+                    </span>
+                </p>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-green">
+            <div class="arq-card-header">
+                <h3>Hadoop HDFS</h3>
+                <p class="arq-stage-status" data-stage-status="hadoop"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Almacenamiento distribuido de los resultados de Spark
+                </p>
+                <strong>
+                    <span data-field="hdfs_batches">
+                    </span>
+                    fragmentos confirmados
+                </strong>
+                <p class="arq-green">
+                    Escrituras verificadas en HDFS
+                </p>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-green">
+            <div class="arq-card-header">
+                <h3>Parquet</h3>
+                <p class="arq-stage-status" data-stage-status="parquet"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Formato de los archivos almacenados en HDFS
+                </p>
+                <strong>
+                    <span data-field="parquet_batches">
+                    </span>
+                    archivos Parquet confirmados
+                </strong>
+                <p class="arq-green">
+                    Registros escritos:
+                    <span data-field="processed">
+                    </span>
+                </p>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-purple">
+            <div class="arq-card-header">
+                <h3>Airflow</h3>
+                <p class="arq-stage-status" data-stage-status="airflow"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Orquestación posterior a la disponibilidad de Parquet
+                </p>
+                <strong>
+                    <span data-field="airflow_tasks">
+                    </span>
+                    tareas finalizadas
+                </strong>
+                <p class="arq-green">
+                    Dependencias y estados reales del DAG
+                </p>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-blue">
+            <div class="arq-card-header">
+                <h3>Pandas</h3>
+                <p class="arq-stage-status" data-stage-status="pandas"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Lectura, agregación y análisis estadístico
+                </p>
+                <strong>
+                    <span data-field="symbols">
+                    </span>
+                    símbolos ·
+                    <span data-field="correlations">
+                    </span>
+                    correlaciones
+                </strong>
+                <p class="arq-green">
+                    Registros analizados:
+                    <span data-field="analyzed">
+                    </span>
+                </p>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card arq-blue">
+            <div class="arq-card-header">
+                <h3>PostgreSQL</h3>
+                <p class="arq-stage-status" data-stage-status="postgresql"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Persistencia de métricas y resultados estadísticos
+                </p>
+                <strong>
+                    <span data-field="postgres_metrics">
+                    </span>
+                    métricas ·
+                    <span data-field="postgres_answers">
+                    </span>
+                    respuestas ·
+                    <span data-field="postgres_updates">
+                    </span>
+                    actualizaciones
+                </strong>
+                <p class="arq-green">
+                    Persistencia observada en el log
+                </p>
+            </div>
+        </section>
+        <div class="arq-arrow">&darr;</div>
+        <section class="arq-card">
+            <div class="arq-card-header">
+                <h3>Streamlit</h3>
+                <p class="arq-stage-status" data-stage-status="streamlit"></p>
+            </div>
+            <div class="arq-card-body">
+                <p class="arq-subtitle">
+                    Lectura de resultados y actualización de la interfaz
+                </p>
+                <strong>
+                    Información · Gráficos · Preguntas de investigación
+                </strong>
+                <p class="arq-green">
+                    Visualización activa
+                </p>
+            </div>
+        </section>
     </div>
 </div>
 <template data-worker-template>
@@ -448,8 +458,7 @@ ARQ_COMPONENT = st.components.v2.component(
             </small>
         </div>
     </div>
-</template>
-""",
+</template>""",
     isolate_styles=False,
     js=r"""
 export default function ({ parentElement, data }) {
@@ -479,22 +488,16 @@ export default function ({ parentElement, data }) {
     Object.entries(data).forEach(([field, value]) => {
         if (typeof value !== "object") setText(field, value);
     });
-    setText("controller_status", data.controller_message);
-    const controllerStatus = parentElement.querySelector(
-        '[data-field="controller_status"]',
-    );
-    if (controllerStatus) {
-        controllerStatus.className = "arq-stage-status "
-            + (data.controller_status_class || "");
-    }
-    setText("download_status", data.download_message);
-    const downloadStatus = parentElement.querySelector(
-        '[data-field="download_status"]',
-    );
-    if (downloadStatus) {
-        downloadStatus.className = "arq-stage-status arq-download-status "
-            + (data.download_status_class || "");
-    }
+    Object.entries(data.stage_statuses || {}).forEach(([stage, status]) => {
+        const element = parentElement.querySelector(
+            '[data-stage-status="' + stage + '"]',
+        );
+        if (!element) return;
+        element.textContent = status.message;
+        element.className = "arq-stage-status"
+            + (stage === "alpaca" ? " arq-download-status" : "")
+            + (status.class_name ? " " + status.class_name : "");
+    });
     setText("postgres_metrics", data.postgres?.metrics ?? 0);
     setText("postgres_answers", data.postgres?.answers ?? 0);
     setText("postgres_updates", data.postgres?.updates ?? 0);

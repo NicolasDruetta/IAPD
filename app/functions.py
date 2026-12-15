@@ -29,7 +29,7 @@ def ensure_pipeline_directories() -> None:
 def append_console_log(
     run_id: str,
     console_name: str,
-    line: str,
+    line: str | list[str],
 ) -> None:
     """Persisto y publico una línea numerada de cualquier consola."""
 
@@ -53,6 +53,24 @@ def append_console_log(
         raise ValueError(f"Consola no válida: {console_name}")
     key = (run_id, console_name)
     path = DATA_DIRECTORY / "runs" / f"{run_id}_{file_name}"
+    if console_name == "alpaca" and isinstance(line, list):
+        if not line:
+            return
+        with _CONSOLE_LOG_LOCK:
+            sequence = _CONSOLE_LOG_SEQUENCES.get(key)
+            if sequence is None:
+                sequence = read_console_tail(path, 1)[2]
+            persisted_lines = []
+            for entry in line:
+                sequence += 1
+                persisted_lines.append(f"[#{sequence}] {entry}\n")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as log_file:
+                log_file.writelines(persisted_lines)
+                log_file.flush()
+                os.fsync(log_file.fileno())
+            _CONSOLE_LOG_SEQUENCES[key] = sequence
+        return
     with _CONSOLE_LOG_LOCK:
         if line.startswith("***"):
             path.parent.mkdir(parents=True, exist_ok=True)

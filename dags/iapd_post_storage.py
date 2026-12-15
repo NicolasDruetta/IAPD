@@ -55,7 +55,7 @@ with DAG(
     default_args={"retries": 2},
     dag_id="iapd_post_storage",
     is_paused_upon_creation=False,
-    max_active_runs=8,
+    max_active_runs=1,
     schedule=None,
     start_date=datetime.now(timezone.utc) - timedelta(days=1),
     tags=["hdfs", "iapd", "post-storage"],

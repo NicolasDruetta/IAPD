@@ -95,7 +95,7 @@
 }
 
 #arq .arq-error {
-    color: #ff6b6b !important;
+    color: #c96e73 !important;
 }
 
 #arq .arq-stopped {
@@ -125,7 +125,7 @@
 #arq .arq-card {
     border: 1px solid #64748b;
     border-radius: 8px;
-    padding: 0.55rem 0.75rem;
+    padding: 0;
     text-align: center;
     background: color-mix(
         in srgb,
@@ -133,6 +133,19 @@
         #64748b 8%
     );
     margin: 0;
+}
+
+#arq .arq-card-header {
+    padding: 0.65rem 0.75rem 0.55rem;
+    border-bottom: 1px solid color-mix(
+        in srgb,
+        var(--border-color) 80%,
+        #64748b 20%
+    );
+}
+
+#arq .arq-card-body {
+    padding: 0.55rem 0.75rem;
 }
 
 #arq .arq-card h3 {
@@ -163,7 +176,8 @@
 }
 
 #arq .arq-stage-status {
-    margin: 0.25rem 0;
+    margin: 0.3rem 0 0;
+    min-height: 1.15rem;
 }
 
 #arq .arq-status-running {
@@ -171,7 +185,7 @@
 }
 
 #arq .arq-status-error {
-    color: #ff6b6b !important;
+    color: #c96e73 !important;
 }
 
 #arq .arq-status-idle {
