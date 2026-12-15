@@ -441,6 +441,7 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
         _append_worker_task_logs(run_id, batch_id, _SPARK_SESSION)
         for message in (
             f"SPARK DRIVER | TRANSFORM | batch_id={batch_id} | entrada={input_count} | validos={valid_count} | invalidos={input_count - valid_count} | duplicados_eliminados={valid_count - processed_count}",
+            f"SPARK DRIVER | LOAD | batch_id={batch_id} | ruta={HDFS_URI}{HDFS_ROOT}/{run_id}/batch_{batch_id:020d} | registros={processed_count} | estado=completado",
             f"SPARK DRIVER | EDA | batch_id={batch_id} | simbolos={symbol_count} | trades={checkpoint['processed_events_by_type']['TRADE']} | quotes={checkpoint['processed_events_by_type']['QUOTE']}",
         ):
             functions.append_console_log(run_id, "spark", message)

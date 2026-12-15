@@ -419,6 +419,7 @@ services:
       - "4040:4040"
     volumes:
       - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   airflow-data:

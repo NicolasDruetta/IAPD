@@ -31,6 +31,9 @@ st.divider()
 st.subheader("Configuración")
 renders.render_config()
 st.divider()
+st.subheader("Docker Stats")
+functions_arq.render_docker_stats()
+st.divider()
 st.subheader("Arquitectura")
 
 ARQ_COMPONENT = st.components.v2.component(

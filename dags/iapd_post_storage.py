@@ -33,9 +33,24 @@ def analyze_with_pandas(**context):
     conf = context["dag_run"].conf or {}
     from app import functions
     functions.append_console_log(conf["run_id"], "airflow", f"AIRFLOW | tarea iniciada | tarea=pandas_analysis | batch_id={conf['batch_id']}")
+    controller_log_path = functions.DATA_DIRECTORY / "runs" / f"{conf['run_id']}_01_python_controller_log.txt"
+    controller_message = "Python | iniciando Pandas"
+    try:
+        controller_log = controller_log_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        controller_log = ""
+    if controller_message not in controller_log:
+        functions.append_console_log(conf["run_id"], "controller", controller_message)
     analysis = pandas_module.analyze(conf["run_id"], batch_id=int(conf["batch_id"]))
     if analysis is None:
         raise RuntimeError("Pandas no produjo resultados para el batch confirmado.")
+    controller_message = "Python | primer análisis Pandas confirmado"
+    try:
+        controller_log = controller_log_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        controller_log = ""
+    if controller_message not in controller_log:
+        functions.append_console_log(conf["run_id"], "controller", controller_message)
     context["ti"].xcom_push(key="analysis_ready", value=True)
     functions.append_console_log(conf["run_id"], "airflow", f"AIRFLOW | tarea finalizada | tarea=pandas_analysis | estado=success | batch_id={conf['batch_id']}")
 
@@ -46,8 +61,25 @@ def persist_with_postgresql(**context):
     functions.append_console_log(conf["run_id"], "airflow", f"AIRFLOW | tarea iniciada | tarea=postgresql_persistence | batch_id={conf['batch_id']}")
     pandas_module = _load("iapd_pandas_persist", "07_pandas.py")
     analysis = pandas_module.get_analysis(conf["run_id"])
-    if analysis is None or not postgres.persist_analysis(conf["run_id"], analysis):
+    if analysis is None:
         raise RuntimeError("PostgreSQL no confirmó la persistencia del batch.")
+    controller_log_path = functions.DATA_DIRECTORY / "runs" / f"{conf['run_id']}_01_python_controller_log.txt"
+    controller_message = "Python | iniciando PostgreSQL"
+    try:
+        controller_log = controller_log_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        controller_log = ""
+    if controller_message not in controller_log:
+        functions.append_console_log(conf["run_id"], "controller", controller_message)
+    if not postgres.persist_analysis(conf["run_id"], analysis):
+        raise RuntimeError("PostgreSQL no confirmó la persistencia del batch.")
+    controller_message = "Python | primera persistencia PostgreSQL confirmada"
+    try:
+        controller_log = controller_log_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        controller_log = ""
+    if controller_message not in controller_log:
+        functions.append_console_log(conf["run_id"], "controller", controller_message)
     functions.append_console_log(conf["run_id"], "airflow", f"AIRFLOW | tarea finalizada | tarea=postgresql_persistence | estado=success | batch_id={conf['batch_id']}")
 
 with DAG(

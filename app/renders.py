@@ -684,6 +684,7 @@ def render_config() -> None:
                     st.session_state.start_pending = False
                     st.session_state.start_operation = None
                     snapshot = controller_module.get_run_snapshot()
+                    st.rerun(scope="app")
 
     if stop_clicked or (
         st.session_state.stop_pending

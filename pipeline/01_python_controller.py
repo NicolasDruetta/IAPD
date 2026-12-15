@@ -159,13 +159,18 @@ def _cancel_pipeline(run_id: str, reason: str) -> None:
             "Python | ERROR | etapa=Controller | causa="
             + "; ".join(release_errors),
         )
+        if any(error.startswith("Airflow:") for error in release_errors):
+            raise RuntimeError("No se confirmó la cancelación de Airflow.")
     functions.append_console_log(
         run_id,
         "controller",
         f"Python | cancelando RUN | motivo={reason}",
     )
 
-def _release_run_resources(run_id: str) -> list[str]:
+def _release_run_resources(
+    run_id: str,
+    cancel_airflow: bool = True,
+) -> list[str]:
     """Libero Spark y Kafka del RUN sin reemplazar el resultado original."""
 
     errors: list[str] = []
@@ -193,7 +198,7 @@ def _release_run_resources(run_id: str) -> list[str]:
     airflow_module = sys.modules.get("06_apache_airflow")
     if airflow_module is not None:
         try:
-            airflow_module.cancel_run(run_id)
+            airflow_module.cancel_run(run_id, cancel_pending=cancel_airflow)
         except Exception as error:
             errors.append(f"Airflow: {error}")
     return errors
@@ -415,12 +420,18 @@ def _notify_stage_status(
             return
         _STAGE_NOTIFICATIONS.add(notification)
     messages = {
+        "Airflow_queued": "Python | primer DAG encolado correctamente",
+        "Airflow_start": "Python | iniciando Airflow",
+        "Airflow_success": "Python | Airflow iniciado correctamente",
+        "Hadoop_start": "Python | iniciando Hadoop",
+        "Hadoop_success": "Python | Hadoop iniciado correctamente",
+        "HDFS_success": "Python | primer almacenamiento HDFS confirmado",
         "Pandas_error": "Python | ERROR Pandas | causa={error}",
         "Pandas_start": "Python | iniciando Pandas",
-        "Pandas_success": "Python | Pandas iniciado correctamente",
+        "Pandas_success": "Python | primer análisis Pandas confirmado",
         "PostgreSQL_error": "Python | ERROR PostgreSQL | causa={error}",
         "PostgreSQL_start": "Python | iniciando PostgreSQL",
-        "PostgreSQL_success": "Python | PostgreSQL iniciado correctamente",
+        "PostgreSQL_success": "Python | primera persistencia PostgreSQL confirmada",
         "Spark_success": "Python | Spark iniciado correctamente",
     }
     message = messages.get(stage)
@@ -443,7 +454,10 @@ def _coordinate_written_batch(
     try:
         if hadoop_module is None:
             raise RuntimeError("Hadoop no está configurado en el Controller.")
+        _notify_stage_status(run_id, "Hadoop_start")
         hadoop_module.write_batch(processed_frame, run_id, batch_id)
+        _notify_stage_status(run_id, "Hadoop_success")
+        _notify_stage_status(run_id, "HDFS_success")
     except Exception as error:
         fail_run(run_id, str(error), "Hadoop")
         return False
@@ -451,7 +465,10 @@ def _coordinate_written_batch(
     try:
         if airflow_module is None:
             raise RuntimeError("Airflow no está configurado en el Controller.")
+        _notify_stage_status(run_id, "Airflow_start")
         airflow_module.trigger_batch(run_id, batch_id)
+        _notify_stage_status(run_id, "Airflow_success")
+        _notify_stage_status(run_id, "Airflow_queued")
     except Exception as error:
         fail_run(run_id, str(error), "Airflow")
         return False
@@ -494,7 +511,13 @@ def release_active_service(service: Any) -> None:
             "controller",
             f"Python | cancelando RUN | motivo={snapshot.get('end_reason') or 'error_pipeline'}",
         )
-    release_errors = _release_run_resources(run_id)
+    release_errors = _release_run_resources(
+        run_id,
+        cancel_airflow=(
+            str(snapshot.get("end_reason") or "") == "manual_stop"
+            or str(snapshot.get("end_reason") or "").startswith("error_")
+        ),
+    )
     wait_for_workers = getattr(service, "wait_for_workers", None)
     if callable(wait_for_workers):
         pending_workers = wait_for_workers()
@@ -515,6 +538,8 @@ def release_active_service(service: Any) -> None:
             "Python | ERROR | etapa=Controller | causa="
             + "; ".join(release_errors),
         )
+        if any(error.startswith("Airflow:") for error in release_errors):
+            raise RuntimeError("No se confirmó la finalización de Airflow.")
     with _MANAGER_LOCK:
         if _ACTIVE_SERVICE is service:
             _ACTIVE_SERVICE = None
@@ -720,6 +745,24 @@ def start_run(
         if active_service is not None and active_service.is_active():
             _ACTIVE_SERVICE = active_service
             return active_service
+        airflow_module = sys.modules.get("06_apache_airflow")
+        runs_directory = functions.DATA_DIRECTORY / "runs"
+        if airflow_module is not None and runs_directory.is_dir():
+            for info_path in runs_directory.glob(
+                "*_01_python_controller_info.jsonl"
+            ):
+                previous_run = streaming_module.read_streaming_state(info_path)
+                if (
+                    previous_run is not None
+                    and not previous_run.get("is_active")
+                    and previous_run.get("status") in {
+                        "Completado",
+                        "Detenido",
+                        "Error",
+                        "Incompleto",
+                    }
+                ):
+                    airflow_module.cancel_run(previous_run["run_id"])
         functions.ensure_pipeline_directories()
         started_at = streaming_module.get_utc_timestamp()
         run_id = streaming_module.build_run_stem(started_at)
@@ -850,6 +893,7 @@ def stop_run_async(
             try:
                 stop_active_run("manual_stop")
                 operation["debug"].append("recursos del RUN liberados")
+                os.kill(os.getpid(), signal.SIGTERM)
             except Exception as error:
                 operation["debug"].append(
                     f"ERROR durante la liberación: {error}"
@@ -860,8 +904,6 @@ def stop_run_async(
                         "controller",
                         f"Python | error durante la liberación antes de STOP | {error}",
                     )
-            finally:
-                os.kill(os.getpid(), signal.SIGTERM)
         except Exception as error:
             operation["error"] = error
             operation["debug"].append(f"ERROR: {error}")

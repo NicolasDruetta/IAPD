@@ -4,7 +4,10 @@
 
 from __future__ import annotations
 
+import http.client
+import json
 import re
+import socket
 from pathlib import Path
 from typing import Any
 
@@ -13,72 +16,17 @@ import streamlit as st
 from app import database, renders
 
 DATA_DIRECTORY = Path(__file__).parent.parent / "data"
-
-def _read_log(run_id: str | None, suffix: str) -> str:
-    """Leo el log completo de una etapa."""
-
-    if not run_id:
-        return ""
-    path = DATA_DIRECTORY / "runs" / f"{run_id}_{suffix}"
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return ""
-
-def _last_int(text: str, pattern: str) -> int:
-    """Obtengo el último contador confirmado de un log."""
-
-    values = [int(value) for value in re.findall(pattern, text)]
-    return values[-1] if values else 0
-
-def _distinct(text: str, pattern: str) -> list[str]:
-    """Obtengo valores únicos conservando el orden del log."""
-
-    return list(dict.fromkeys(re.findall(pattern, text)))
-
-def _stage_status(
-    stage: str,
-    run_id: str | None,
-    run_status: str,
-    run_active: bool,
-    end_reason: str,
-    started: bool,
-    completed: bool = False,
-) -> dict[str, str]:
-    """Determino el estado visible de una etapa a partir del RUN y su actividad."""
-
-    if not run_id:
-        return {"message": "Esperando ejecución", "class_name": "arq-status-idle"}
-    if run_status == "Error":
-        error_stage = end_reason.removeprefix("error_")
-        stage_names = {
-            "controller": "Controller",
-            "pipeline": "Controller",
-            "alpaca": "Alpaca API",
-            "kafka": "Kafka",
-            "streaming": "Kafka",
-            "spark": "Spark",
-            "hadoop": "Hadoop HDFS",
-            "airflow": "Airflow",
-            "pandas": "Pandas",
-            "postgresql": "PostgreSQL",
-        }
-        cause = stage_names.get(error_stage)
-        message = (
-            f"Interrumpida por error de {cause}"
-            if cause
-            else "Interrumpida por error del pipeline"
-        )
-        return {"message": message, "class_name": "arq-status-error"}
-    if run_status == "Completado":
-        return {"message": "Finalizada correctamente", "class_name": "arq-status-idle"}
-    if run_status == "Detenido":
-        return {"message": "Detenida por el usuario", "class_name": "arq-status-idle"}
-    if stage == "alpaca" and completed:
-        return {"message": "Descarga finalizada", "class_name": "arq-status-idle"}
-    if run_active and started:
-        return {"message": "En ejecución", "class_name": "arq-status-running"}
-    return {"message": "Esperando etapa", "class_name": "arq-status-idle"}
+DOCKER_SOCKET_PATH = "/var/run/docker.sock"
+DOCKER_STATS_HEADERS = (
+    "CONTAINER ID",
+    "NAME",
+    "CPU %",
+    "MEM USAGE / LIMIT",
+    "MEM %",
+    "NET I/O",
+    "BLOCK I/O",
+    "PIDS",
+)
 
 def _cluster_state(spark_log: str) -> dict[str, Any]:
     """Obtengo Workers, Executors, Stages y Tasks observados por Spark."""
@@ -99,6 +47,188 @@ def _cluster_state(spark_log: str) -> dict[str, Any]:
         "stages": stages,
         "tasks": tasks,
     }
+
+def _distinct(text: str, pattern: str) -> list[str]:
+    """Obtengo valores únicos conservando el orden del log."""
+
+    return list(dict.fromkeys(re.findall(pattern, text)))
+
+def _docker_api_get(path: str) -> Any:
+    """Consulto una ruta de solo lectura de la API del motor Docker."""
+
+    connection = _DockerSocketConnection("localhost", timeout=2)
+    try:
+        connection.request("GET", path, headers={"Host": "docker"})
+        response = connection.getresponse()
+        body = response.read()
+        if response.status != 200:
+            raise OSError(f"Docker API respondió {response.status}.")
+        return json.loads(body)
+    finally:
+        connection.close()
+
+def _docker_human_size(value: int, binary: bool = False) -> str:
+    """Formateo bytes con unidades compatibles con la salida de Docker."""
+
+    base = 1024 if binary else 1000
+    units = ("B", "KiB", "MiB", "GiB", "TiB", "PiB") if binary else (
+        "B", "kB", "MB", "GB", "TB", "PB",
+    )
+    size = max(0, value)
+    unit_index = 0
+    while size >= base and unit_index < len(units) - 1:
+        size /= base
+        unit_index += 1
+    formatted_size = f"{size:.4g}" if unit_index else str(int(size))
+    return f"{formatted_size}{units[unit_index]}"
+
+def _docker_stats_lines() -> list[str]:
+    """Leo las estadísticas de los contenedores activos del proyecto IAPD."""
+
+    containers = _docker_api_get("/containers/json")
+    project_containers = [
+        container
+        for container in containers
+        if (container.get("Labels") or {}).get("com.docker.compose.project") == "iapd"
+    ]
+    rows = [DOCKER_STATS_HEADERS]
+    for container in project_containers:
+        try:
+            rows.append(_docker_stats_row(container))
+        except (OSError, http.client.HTTPException, json.JSONDecodeError, KeyError, TypeError):
+            continue
+    widths = [
+        max([len(header), *(len(row[index]) for row in rows[1:])])
+        for index, header in enumerate(DOCKER_STATS_HEADERS)
+    ]
+    return [
+        "  ".join(
+            value.ljust(widths[index])
+            for index, value in enumerate(row)
+        ).rstrip()
+        for row in rows
+    ]
+
+def _docker_stats_row(container: dict[str, Any]) -> tuple[str, ...]:
+    """Convierto una respuesta real de stats a las columnas de Docker Stats."""
+
+    stats = _docker_api_get(
+        f"/containers/{container['Id']}/stats?stream=false",
+    )
+    cpu_stats = stats.get("cpu_stats") or {}
+    previous_cpu_stats = stats.get("precpu_stats") or {}
+    cpu_usage = cpu_stats.get("cpu_usage") or {}
+    previous_cpu_usage = previous_cpu_stats.get("cpu_usage") or {}
+    cpu_delta = (
+        cpu_usage.get("total_usage", 0)
+        - previous_cpu_usage.get("total_usage", 0)
+    )
+    system_delta = (
+        cpu_stats.get("system_cpu_usage", 0)
+        - previous_cpu_stats.get("system_cpu_usage", 0)
+    )
+    online_cpus = cpu_stats.get("online_cpus") or len(
+        cpu_usage.get("percpu_usage", []),
+    ) or 1
+    cpu_percent = (
+        cpu_delta / system_delta * online_cpus * 100
+        if cpu_delta > 0 and system_delta > 0
+        else 0.0
+    )
+
+    memory_stats = stats.get("memory_stats") or {}
+    memory_detail_stats = memory_stats.get("stats") or {}
+    memory_usage = memory_stats.get("usage", 0)
+    memory_cache = memory_detail_stats.get(
+        "total_inactive_file",
+        memory_detail_stats.get("inactive_file", 0),
+    )
+    memory_usage = max(0, memory_usage - memory_cache)
+    memory_limit = memory_stats.get("limit", 0)
+    memory_percent = memory_usage / memory_limit * 100 if memory_limit else 0
+
+    network_stats = (stats.get("networks") or {}).values()
+    network_input = sum(network.get("rx_bytes", 0) for network in network_stats)
+    network_stats = (stats.get("networks") or {}).values()
+    network_output = sum(network.get("tx_bytes", 0) for network in network_stats)
+
+    block_stats = stats.get("blkio_stats", {}).get(
+        "io_service_bytes_recursive",
+    ) or []
+    block_input = sum(
+        item.get("value", 0)
+        for item in block_stats
+        if str(item.get("op", "")).lower() == "read"
+    )
+    block_output = sum(
+        item.get("value", 0)
+        for item in block_stats
+        if str(item.get("op", "")).lower() == "write"
+    )
+
+    name = next(iter(container.get("Names") or []), "").lstrip("/")
+    return (
+        container.get("Id", "")[:12],
+        name,
+        f"{cpu_percent:.2f}%",
+        f"{_docker_human_size(memory_usage, binary=True)} / "
+        f"{_docker_human_size(memory_limit, binary=True)}",
+        f"{memory_percent:.2f}%",
+        f"{_docker_human_size(network_input)} / {_docker_human_size(network_output)}",
+        f"{_docker_human_size(block_input)} / {_docker_human_size(block_output)}",
+        str((stats.get("pids_stats") or {}).get("current", 0)),
+    )
+
+class _DockerSocketConnection(http.client.HTTPConnection):
+    """Abro una conexión HTTP local sobre el socket Unix de Docker."""
+
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(DOCKER_SOCKET_PATH)
+
+def _last_int(text: str, pattern: str) -> int:
+    """Obtengo el último contador confirmado de un log."""
+
+    values = [int(value) for value in re.findall(pattern, text)]
+    return values[-1] if values else 0
+
+def _read_log(run_id: str | None, suffix: str) -> str:
+    """Leo el log completo de una etapa."""
+
+    if not run_id:
+        return ""
+    path = DATA_DIRECTORY / "runs" / f"{run_id}_{suffix}"
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+def _render_docker_stats_periodically() -> None:
+    """Actualizo la consola de Docker Stats durante un RUN activo."""
+
+    if not renders.is_run_periodic_refresh_active():
+        st.rerun(scope="app")
+    try:
+        st.session_state.docker_stats_lines = _docker_stats_lines()
+    except (OSError, http.client.HTTPException, json.JSONDecodeError, KeyError, TypeError):
+        pass
+    with st.container(key="arq-docker-stats"):
+        renders.LOG_CONSOLE_COMPONENT(
+            data={
+                "lines": st.session_state.get(
+                    "docker_stats_lines",
+                    ["  ".join(DOCKER_STATS_HEADERS)],
+                ),
+            },
+            height=250,
+            key="arq-docker-stats-console",
+        )
+
+_render_docker_stats_fragment = st.fragment(
+    _render_docker_stats_periodically,
+    run_every="3s",
+)
 
 def _snapshot_data() -> dict[str, Any]:
     """Leo el estado real del RUN y preparo datos para el componente."""
@@ -284,6 +414,50 @@ def _snapshot_data() -> dict[str, Any]:
     st.session_state.arq_snapshot_data = data
     return data
 
+def _stage_status(
+    stage: str,
+    run_id: str | None,
+    run_status: str,
+    run_active: bool,
+    end_reason: str,
+    started: bool,
+    completed: bool = False,
+) -> dict[str, str]:
+    """Determino el estado visible de una etapa a partir del RUN y su actividad."""
+
+    if not run_id:
+        return {"message": "Esperando ejecución", "class_name": "arq-status-idle"}
+    if run_status == "Error":
+        error_stage = end_reason.removeprefix("error_")
+        stage_names = {
+            "controller": "Controller",
+            "pipeline": "Controller",
+            "alpaca": "Alpaca API",
+            "kafka": "Kafka",
+            "streaming": "Kafka",
+            "spark": "Spark",
+            "hadoop": "Hadoop HDFS",
+            "airflow": "Airflow",
+            "pandas": "Pandas",
+            "postgresql": "PostgreSQL",
+        }
+        cause = stage_names.get(error_stage)
+        message = (
+            f"Interrumpida por error de {cause}"
+            if cause
+            else "Interrumpida por error del pipeline"
+        )
+        return {"message": message, "class_name": "arq-status-error"}
+    if run_status == "Completado":
+        return {"message": "Finalizada correctamente", "class_name": "arq-status-idle"}
+    if run_status == "Detenido":
+        return {"message": "Detenida por el usuario", "class_name": "arq-status-idle"}
+    if stage == "alpaca" and completed:
+        return {"message": "Descarga finalizada", "class_name": "arq-status-idle"}
+    if run_active and started:
+        return {"message": "En ejecución", "class_name": "arq-status-running"}
+    return {"message": "Esperando etapa", "class_name": "arq-status-idle"}
+
 def load_custom_arq_css() -> None:
     """Cargo los estilos generales y los de arquitectura."""
 
@@ -296,7 +470,7 @@ def load_custom_arq_css() -> None:
     )
 
 def render_architecture(architecture_component: Any) -> None:
-    """Muestro y actualizo la arquitectura cada segundo."""
+    """Muestro y actualizo la arquitectura cada tres segundos."""
 
     architecture_component(
         data=_snapshot_data(),
@@ -308,17 +482,41 @@ def render_architecture(architecture_component: Any) -> None:
 
 _render_architecture_periodically = st.fragment(
     render_architecture,
-    run_every="1s",
+    run_every="3s",
 )
 
 def render_architecture(architecture_component: Any) -> None:
     """Conservo la última arquitectura y la actualizo solo durante un RUN."""
 
-    if st.session_state.get("run_periodic_refresh_active", False):
+    if (
+        st.session_state.get("run_periodic_refresh_active", False)
+        and not st.session_state.get("start_pending", False)
+    ):
         _render_architecture_periodically(architecture_component)
     else:
         architecture_component(
             data=_snapshot_data(),
             key="arq-architecture",
             width="stretch",
+        )
+
+def render_docker_stats() -> None:
+    """Muestro y actualizo Docker Stats solo durante un RUN activo."""
+
+    if (
+        st.session_state.get("run_periodic_refresh_active", False)
+        and not st.session_state.get("start_pending", False)
+    ):
+        _render_docker_stats_fragment()
+        return
+    with st.container(key="arq-docker-stats"):
+        renders.LOG_CONSOLE_COMPONENT(
+            data={
+                "lines": st.session_state.get(
+                    "docker_stats_lines",
+                    ["  ".join(DOCKER_STATS_HEADERS)],
+                ),
+            },
+            height=250,
+            key="arq-docker-stats-console",
         )
