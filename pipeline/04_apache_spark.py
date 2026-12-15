@@ -370,6 +370,13 @@ def reset_spark_runtime() -> None:
 def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
     """Proceso un microbatch distribuido y escribo su fragmento Parquet."""
 
+    spark_context = _SPARK_SESSION.sparkContext if _SPARK_SESSION is not None else None
+    if spark_context is not None:
+        spark_context.setJobGroup(
+            run_id,
+            f"IAPD RUN {run_id} batch {batch_id}",
+            interruptOnCancel=True,
+        )
     input_frame = data_frame.persist()
     processed_frame = None
     with _SPARK_LOCK:
@@ -475,6 +482,8 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
         input_frame.unpersist()
         if processed_frame is not None:
             processed_frame.unpersist()
+        if spark_context is not None:
+            spark_context.clearJobGroup()
 
 def consolidate_parquet(run_id: str) -> bool:
     """Confirmo que HDFS conserva todos los fragmentos publicados del RUN."""
@@ -612,22 +621,26 @@ def stop_streaming(
         )
     if called_from_batch:
         return False
+    spark = _SPARK_SESSION
+    if spark is not None:
+        try:
+            spark.sparkContext.cancelJobGroup(run_id)
+        except Exception as error:
+            functions.append_console_log(
+                run_id,
+                "spark",
+                f"ERROR | STOP | cancelaci\u00f3n del grupo Spark: {error}",
+            )
+            return False
     if query is not None:
         try:
             if query.isActive:
                 query.stop()
-            # Spark puede devolver de query.stop() antes de que el driver
-            # haya liberado la consulta. Esperamos un margen corto para que
-            # no queden microbatches ni foreachBatch ejecutándose detrás del STOP.
-            deadline = time.monotonic() + 5
-            while query.isActive and time.monotonic() < deadline:
-                time.sleep(0.1)
             if query.isActive:
                 functions.append_console_log(
                     run_id,
                     "spark",
-                    "ERROR | STOP | cierre Spark: la consulta sigue activa "
-                    "después del timeout de 5 segundos.",
+                    "ERROR | STOP | limpieza pendiente: la consulta Spark sigue activa.",
                 )
                 return False
         except Exception as error:

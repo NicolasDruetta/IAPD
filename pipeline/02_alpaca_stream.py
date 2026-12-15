@@ -687,14 +687,14 @@ class AlpacaStreamingService:
     def _join_threads(self) -> list[str]:
         """Espero el cierre acotado de red y publicación sin auto-bloquearme."""
 
-        current_thread = threading.current_thread()
-        for thread in (self._stream_thread, self._download_thread):
-            if thread is not None and thread is not current_thread:
-                thread.join()
         return [
             thread.name
             for thread in (self._stream_thread, self._download_thread)
-            if thread is not None and thread.is_alive()
+            if (
+                thread is not None
+                and thread is not threading.current_thread()
+                and thread.is_alive()
+            )
         ]
 
     def _safe_error(self, error: Exception) -> str:

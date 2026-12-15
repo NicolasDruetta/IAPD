@@ -3,7 +3,6 @@
 }
 
 .st-key-arq-docker-stats .log-console {
-    height: 200px;
     overflow-x: auto;
     white-space: pre;
 }

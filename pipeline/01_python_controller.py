@@ -160,7 +160,7 @@ def _cancel_pipeline(run_id: str, reason: str) -> None:
             + "; ".join(release_errors),
         )
         if any(error.startswith("Airflow:") for error in release_errors):
-            raise RuntimeError("No se confirmó la cancelación de Airflow.")
+            raise RuntimeError("; ".join(release_errors))
     functions.append_console_log(
         run_id,
         "controller",
@@ -211,20 +211,31 @@ def fail_run(run_id: str, error: str, stage: str = "Controller") -> None:
             return
         _FAILED_RUNS.add(run_id)
     service = get_active_service()
-    if service is not None and service.get_snapshot().get("run_id") == run_id:
-        stop_active_run(f"error_{stage.lower()}", error)
-    else:
-        _cancel_pipeline(run_id, f"error_{stage.lower()}")
-        append_run_record(
-            run_id,
-            "run_finished",
-            {
-                "status": "Error",
-                "end_reason": f"error_{stage.lower()}",
-                "error": error,
-                "ended_at": _require_streaming_module().get_utc_timestamp(),
-            },
-        )
+    try:
+        if service is not None and service.get_snapshot().get("run_id") == run_id:
+            stop_active_run(f"error_{stage.lower()}", error)
+        else:
+            try:
+                _cancel_pipeline(run_id, f"error_{stage.lower()}")
+            except Exception as cancellation_error:
+                functions.append_console_log(
+                    run_id,
+                    "controller",
+                    "Python | ERROR | limpieza pendiente | causa="
+                    + str(cancellation_error),
+                )
+            append_run_record(
+                run_id,
+                "run_finished",
+                {
+                    "status": "Error",
+                    "end_reason": f"error_{stage.lower()}",
+                    "error": error,
+                    "ended_at": _require_streaming_module().get_utc_timestamp(),
+                },
+            )
+    finally:
+        os.kill(os.getpid(), signal.SIGTERM)
 
 def fail_active_run(error: str) -> None:
     """Finalizo con error el RUN activo cuando falla su inicialización."""
@@ -526,11 +537,13 @@ def release_active_service(service: Any) -> None:
                 "Alpaca: hilos pendientes=" + ",".join(pending_workers)
             )
     if not release_errors:
-        functions.append_console_log(
-            run_id,
-            "controller",
-            "Python | recursos liberados correctamente",
+        end_reason = str(snapshot.get("end_reason") or "")
+        message = (
+            "Python | cancelacion solicitada; finalizando el proceso del RUN"
+            if end_reason == "manual_stop" or end_reason.startswith("error_")
+            else "Python | recursos liberados correctamente"
         )
+        functions.append_console_log(run_id, "controller", message)
     else:
         functions.append_console_log(
             run_id,
@@ -538,8 +551,12 @@ def release_active_service(service: Any) -> None:
             "Python | ERROR | etapa=Controller | causa="
             + "; ".join(release_errors),
         )
-        if any(error.startswith("Airflow:") for error in release_errors):
-            raise RuntimeError("No se confirmó la finalización de Airflow.")
+        if (
+            str(snapshot.get("end_reason") or "") != "manual_stop"
+            and not str(snapshot.get("end_reason") or "").startswith("error_")
+            and any(error.startswith("Airflow:") for error in release_errors)
+        ):
+            raise RuntimeError("; ".join(release_errors))
     with _MANAGER_LOCK:
         if _ACTIVE_SERVICE is service:
             _ACTIVE_SERVICE = None
@@ -752,16 +769,26 @@ def start_run(
                 "*_01_python_controller_info.jsonl"
             ):
                 previous_run = streaming_module.read_streaming_state(info_path)
-                if (
-                    previous_run is not None
-                    and not previous_run.get("is_active")
-                    and previous_run.get("status") in {
+                if previous_run is None:
+                    continue
+                previous_status = previous_run.get("status")
+                previous_end_reason = str(
+                    previous_run.get("end_reason") or ""
+                )
+                completed_run = (
+                    not previous_run.get("is_active")
+                    and previous_status in {
                         "Completado",
                         "Detenido",
                         "Error",
                         "Incompleto",
                     }
-                ):
+                )
+                pending_stop = (
+                    previous_end_reason == "manual_stop"
+                    or previous_end_reason.startswith("error_")
+                )
+                if completed_run or pending_stop:
                     airflow_module.cancel_run(previous_run["run_id"])
         functions.ensure_pipeline_directories()
         started_at = streaming_module.get_utc_timestamp()
@@ -879,9 +906,11 @@ def stop_run_async(
     """Solicito STOP y SIGTERM desde el Controller sin esperar a Spark."""
 
     def run() -> None:
+        stopping_run_id = run_id
         try:
             active_snapshot = get_run_snapshot()
             stopping_run_id = run_id or active_snapshot.get("run_id")
+            registered_service = get_active_service()
             if stopping_run_id:
                 functions.append_console_log(
                     stopping_run_id,
@@ -892,9 +921,20 @@ def stop_run_async(
             operation["debug"].append("RUN marcado para detener")
             try:
                 stop_active_run("manual_stop")
-                operation["debug"].append("recursos del RUN liberados")
-                os.kill(os.getpid(), signal.SIGTERM)
+                if registered_service is None and stopping_run_id:
+                    release_errors = _release_run_resources(stopping_run_id)
+                    if release_errors:
+                        error_message = "; ".join(release_errors)
+                        functions.append_console_log(
+                            stopping_run_id,
+                            "controller",
+                            "Python | ERROR | limpieza pendiente | causa="
+                            + error_message,
+                        )
+                        raise RuntimeError(error_message)
+                operation["debug"].append("cancelacion del RUN solicitada")
             except Exception as error:
+                operation["error"] = error
                 operation["debug"].append(
                     f"ERROR durante la liberación: {error}"
                 )
@@ -910,6 +950,7 @@ def stop_run_async(
         finally:
             operation["debug"].append("STOP terminado")
             operation["done"] = True
+            os.kill(os.getpid(), signal.SIGTERM)
 
     thread = threading.Thread(
         target=run,
@@ -930,10 +971,49 @@ def _supervise_heartbeat(service: Any) -> None:
     """Cancelo el RUN tras 15 minutos sin señales del navegador."""
 
     run_id = service.get_snapshot()["run_id"]
+    stage_logs = (
+        (
+            f"{run_id}_07_pandas_log.txt",
+            (
+                ("Pandas_start", "PARQUET | lectura HDFS confirmada"),
+                (
+                    "Pandas_success",
+                    "PANDAS | análisis actualizado",
+                ),
+            ),
+        ),
+        (
+            f"{run_id}_08_postgresql_log.txt",
+            (
+                ("PostgreSQL_start", "POSTGRES | iniciando persistencia"),
+                (
+                    "PostgreSQL_success",
+                    "POSTGRES | run_id=",
+                ),
+            ),
+        ),
+    )
     while service.is_active():
         if service.get_snapshot()["end_reason"] is not None:
             return
         _start_pending_spark(run_id)
+        for log_name, notifications in stage_logs:
+            with _MANAGER_LOCK:
+                pending_notifications = tuple(
+                    (stage, message)
+                    for stage, message in notifications
+                    if (run_id, stage) not in _STAGE_NOTIFICATIONS
+                )
+            if not pending_notifications:
+                continue
+            log_path = functions.DATA_DIRECTORY / "runs" / log_name
+            try:
+                log_contents = log_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            for stage, message in pending_notifications:
+                if message in log_contents:
+                    _notify_stage_status(run_id, stage)
         if service.heartbeat_elapsed() >= HEARTBEAT_TIMEOUT_MINUTES * 60:
             # Detengo la fuente primero; después cancelo Spark para este RUN.
             if get_active_service() is not service:

@@ -6,8 +6,13 @@ from __future__ import annotations
 
 import http.client
 import json
+import queue
 import re
 import socket
+import threading
+import time
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +32,11 @@ DOCKER_STATS_HEADERS = (
     "BLOCK I/O",
     "PIDS",
 )
+DOCKER_STATS_IDLE_TIMEOUT = 3
+DOCKER_STATS_MAX_WORKERS = 11
+DOCKER_STATS_REFRESH_SECONDS = 1
+_DOCKER_STATS_COLLECTOR_LOCK = threading.Lock()
+_DOCKER_STATS_COLLECTOR: _DockerStatsCollector | None = None
 
 def _cluster_state(spark_log: str) -> dict[str, Any]:
     """Obtengo Workers, Executors, Stages y Tasks observados por Spark."""
@@ -53,10 +63,15 @@ def _distinct(text: str, pattern: str) -> list[str]:
 
     return list(dict.fromkeys(re.findall(pattern, text)))
 
-def _docker_api_get(path: str) -> Any:
+def _docker_api_get(
+    path: str,
+    connection: http.client.HTTPConnection | None = None,
+) -> Any:
     """Consulto una ruta de solo lectura de la API del motor Docker."""
 
-    connection = _DockerSocketConnection("localhost", timeout=2)
+    owns_connection = connection is None
+    if connection is None:
+        connection = _DockerSocketConnection("localhost", timeout=2)
     try:
         connection.request("GET", path, headers={"Host": "docker"})
         response = connection.getresponse()
@@ -65,7 +80,8 @@ def _docker_api_get(path: str) -> Any:
             raise OSError(f"Docker API respondió {response.status}.")
         return json.loads(body)
     finally:
-        connection.close()
+        if owns_connection:
+            connection.close()
 
 def _docker_human_size(value: int, binary: bool = False) -> str:
     """Formateo bytes con unidades compatibles con la salida de Docker."""
@@ -82,23 +98,12 @@ def _docker_human_size(value: int, binary: bool = False) -> str:
     formatted_size = f"{size:.4g}" if unit_index else str(int(size))
     return f"{formatted_size}{units[unit_index]}"
 
-def _docker_stats_lines() -> list[str]:
-    """Leo las estadísticas de los contenedores activos del proyecto IAPD."""
+def _docker_stats_lines(rows: list[tuple[str, ...]]) -> list[str]:
+    """Formateo las últimas estadísticas conservando las ocho columnas."""
 
-    containers = _docker_api_get("/containers/json")
-    project_containers = [
-        container
-        for container in containers
-        if (container.get("Labels") or {}).get("com.docker.compose.project") == "iapd"
-    ]
-    rows = [DOCKER_STATS_HEADERS]
-    for container in project_containers:
-        try:
-            rows.append(_docker_stats_row(container))
-        except (OSError, http.client.HTTPException, json.JSONDecodeError, KeyError, TypeError):
-            continue
+    formatted_rows = [DOCKER_STATS_HEADERS, *rows]
     widths = [
-        max([len(header), *(len(row[index]) for row in rows[1:])])
+        max([len(header), *(len(row[index]) for row in formatted_rows[1:])])
         for index, header in enumerate(DOCKER_STATS_HEADERS)
     ]
     return [
@@ -106,15 +111,15 @@ def _docker_stats_lines() -> list[str]:
             value.ljust(widths[index])
             for index, value in enumerate(row)
         ).rstrip()
-        for row in rows
+        for row in formatted_rows
     ]
 
-def _docker_stats_row(container: dict[str, Any]) -> tuple[str, ...]:
+def _docker_stats_row(
+    container: dict[str, Any],
+    stats: dict[str, Any],
+) -> tuple[str, ...]:
     """Convierto una respuesta real de stats a las columnas de Docker Stats."""
 
-    stats = _docker_api_get(
-        f"/containers/{container['Id']}/stats?stream=false",
-    )
     cpu_stats = stats.get("cpu_stats") or {}
     previous_cpu_stats = stats.get("precpu_stats") or {}
     cpu_usage = cpu_stats.get("cpu_usage") or {}
@@ -187,6 +192,222 @@ class _DockerSocketConnection(http.client.HTTPConnection):
         self.sock.settimeout(self.timeout)
         self.sock.connect(DOCKER_SOCKET_PATH)
 
+class _DockerStatsCollector:
+    """Mantengo una sola muestra compartida con consultas concurrentes."""
+
+    def __init__(self) -> None:
+        self._stop_event = threading.Event()
+        self._state_lock = threading.Lock()
+        self._connections: queue.Queue[_DockerSocketConnection] = queue.Queue(
+            maxsize=DOCKER_STATS_MAX_WORKERS,
+        )
+        for _ in range(DOCKER_STATS_MAX_WORKERS):
+            self._connections.put(
+                _DockerSocketConnection("localhost", timeout=2),
+            )
+        self._containers: list[dict[str, Any]] = []
+        self._rows: dict[str, tuple[str, ...]] = {}
+        self._listing_failed = False
+        self._last_page_access = time.monotonic()
+        self._thread = threading.Thread(
+            target=self._run,
+            daemon=True,
+            name="docker-stats-collector",
+        )
+
+    def start(self) -> None:
+        """Inicio el recolector compartido en segundo plano."""
+
+        self._thread.start()
+
+    def is_alive(self) -> bool:
+        """Indico si el recolector todavía conserva sus recursos."""
+
+        return self._thread.is_alive()
+
+    def touch(self) -> None:
+        """Registro que alguna sesión mantiene abierta la página /arq."""
+
+        with self._state_lock:
+            if not self._stop_event.is_set():
+                self._last_page_access = time.monotonic()
+
+    def stop(self) -> None:
+        """Solicito el cierre del ciclo y de las conexiones Docker."""
+
+        self._stop_event.set()
+
+    def snapshot(self) -> list[str]:
+        """Devuelvo únicamente la última muestra de cada contenedor."""
+
+        with self._state_lock:
+            rows = [
+                self._rows.get(
+                    container["Id"],
+                    self._unavailable_row(container),
+                )
+                for container in self._containers
+            ]
+            listing_failed = self._listing_failed
+        if listing_failed and not rows:
+            rows.append((
+                "Docker API",
+                "Unavailable",
+                "--",
+                "--",
+                "--",
+                "--",
+                "--",
+                "--",
+            ))
+        return _docker_stats_lines(rows)
+
+    def _unavailable_row(
+        self,
+        container: dict[str, Any],
+    ) -> tuple[str, ...]:
+        """Conservo la fila aunque las métricas de un contenedor no respondan."""
+
+        name = next(iter(container.get("Names") or []), "").lstrip("/")
+        return (
+            container.get("Id", "")[:12],
+            name,
+            "--",
+            "--",
+            "--",
+            "--",
+            "--",
+            "--",
+        )
+
+    def _request_json(self, path: str) -> Any:
+        """Consulto Docker con una conexión reutilizable del pool."""
+
+        connection = self._connections.get()
+        try:
+            return _docker_api_get(path, connection)
+        except Exception:
+            connection.close()
+            connection = _DockerSocketConnection("localhost", timeout=2)
+            raise
+        finally:
+            self._connections.put(connection)
+
+    def _collect_cycle(self, executor: ThreadPoolExecutor) -> None:
+        """Actualizo todos los contenedores sin ciclos superpuestos."""
+
+        try:
+            containers = self._request_json("/containers/json")
+            containers = [
+                container
+                for container in containers
+                if (container.get("Labels") or {}).get(
+                    "com.docker.compose.project"
+                ) == "iapd"
+            ]
+        except Exception:
+            with self._state_lock:
+                containers = list(self._containers)
+                self._listing_failed = True
+                self._rows = {
+                    container["Id"]: self._unavailable_row(container)
+                    for container in containers
+                }
+            return
+        if self._stop_event.is_set():
+            return
+
+        with self._state_lock:
+            previous_rows = self._rows
+            self._containers = containers
+            self._rows = {
+                container["Id"]: previous_rows.get(
+                    container["Id"],
+                    self._unavailable_row(container),
+                )
+                for container in containers
+            }
+            self._listing_failed = False
+
+        futures = {
+            executor.submit(
+                self._request_json,
+                f"/containers/{container['Id']}/stats?stream=false",
+            ): container
+            for container in containers
+        }
+        latest_rows: dict[str, tuple[str, ...]] = {}
+        for future in as_completed(futures):
+            container = futures[future]
+            try:
+                latest_rows[container["Id"]] = _docker_stats_row(
+                    container,
+                    future.result(),
+                )
+            except Exception:
+                latest_rows[container["Id"]] = self._unavailable_row(container)
+
+        with self._state_lock:
+            self._containers = containers
+            self._rows = latest_rows
+            self._listing_failed = False
+
+    def _run(self) -> None:
+        """Consulto cada segundo y cierro al finalizar el RUN o /arq."""
+
+        executor = ThreadPoolExecutor(
+            max_workers=DOCKER_STATS_MAX_WORKERS,
+            thread_name_prefix="docker-stats",
+        )
+        try:
+            while not self._stop_event.is_set():
+                cycle_started = time.monotonic()
+                self._collect_cycle(executor)
+                with self._state_lock:
+                    page_is_open = (
+                        time.monotonic() - self._last_page_access
+                        < DOCKER_STATS_IDLE_TIMEOUT
+                    )
+                if not page_is_open:
+                    break
+                wait_seconds = max(
+                    0,
+                    DOCKER_STATS_REFRESH_SECONDS
+                    - (time.monotonic() - cycle_started),
+                )
+                if self._stop_event.wait(wait_seconds):
+                    break
+        finally:
+            self._stop_event.set()
+            executor.shutdown(wait=True, cancel_futures=True)
+            while True:
+                try:
+                    self._connections.get_nowait().close()
+                except queue.Empty:
+                    break
+
+def _get_docker_stats_collector() -> _DockerStatsCollector:
+    """Obtengo el único recolector compartido entre sesiones de /arq."""
+
+    global _DOCKER_STATS_COLLECTOR
+    with _DOCKER_STATS_COLLECTOR_LOCK:
+        if (
+            _DOCKER_STATS_COLLECTOR is None
+            or not _DOCKER_STATS_COLLECTOR.is_alive()
+        ):
+            _DOCKER_STATS_COLLECTOR = _DockerStatsCollector()
+            _DOCKER_STATS_COLLECTOR.start()
+        _DOCKER_STATS_COLLECTOR.touch()
+        return _DOCKER_STATS_COLLECTOR
+
+def _stop_docker_stats_collector() -> None:
+    """Solicito la liberación del recolector compartido."""
+
+    with _DOCKER_STATS_COLLECTOR_LOCK:
+        collector = _DOCKER_STATS_COLLECTOR
+    if collector is not None:
+        collector.stop()
+
 def _last_int(text: str, pattern: str) -> int:
     """Obtengo el último contador confirmado de un log."""
 
@@ -207,27 +428,21 @@ def _read_log(run_id: str | None, suffix: str) -> str:
 def _render_docker_stats_periodically() -> None:
     """Actualizo la consola de Docker Stats durante un RUN activo."""
 
-    if not renders.is_run_periodic_refresh_active():
+    controller = renders.load_page_module("01_python_controller")
+    if not controller.get_run_snapshot().get("is_active"):
+        _stop_docker_stats_collector()
         st.rerun(scope="app")
-    try:
-        st.session_state.docker_stats_lines = _docker_stats_lines()
-    except (OSError, http.client.HTTPException, json.JSONDecodeError, KeyError, TypeError):
-        pass
+    lines = _get_docker_stats_collector().snapshot()
     with st.container(key="arq-docker-stats"):
         renders.LOG_CONSOLE_COMPONENT(
-            data={
-                "lines": st.session_state.get(
-                    "docker_stats_lines",
-                    ["  ".join(DOCKER_STATS_HEADERS)],
-                ),
-            },
+            data={"lines": lines},
             height=250,
             key="arq-docker-stats-console",
         )
 
 _render_docker_stats_fragment = st.fragment(
     _render_docker_stats_periodically,
-    run_every="3s",
+    run_every="1s",
 )
 
 def _snapshot_data() -> dict[str, Any]:
@@ -503,20 +718,23 @@ def render_architecture(architecture_component: Any) -> None:
 def render_docker_stats() -> None:
     """Muestro y actualizo Docker Stats solo durante un RUN activo."""
 
+    controller = renders.load_page_module("01_python_controller")
+    run_is_active = bool(
+        controller.get_run_snapshot().get("is_active")
+    )
     if (
-        st.session_state.get("run_periodic_refresh_active", False)
+        run_is_active
         and not st.session_state.get("start_pending", False)
     ):
         _render_docker_stats_fragment()
         return
+    _stop_docker_stats_collector()
+    with _DOCKER_STATS_COLLECTOR_LOCK:
+        collector = _DOCKER_STATS_COLLECTOR
+    lines = collector.snapshot() if collector is not None else _docker_stats_lines([])
     with st.container(key="arq-docker-stats"):
         renders.LOG_CONSOLE_COMPONENT(
-            data={
-                "lines": st.session_state.get(
-                    "docker_stats_lines",
-                    ["  ".join(DOCKER_STATS_HEADERS)],
-                ),
-            },
+            data={"lines": lines},
             height=250,
             key="arq-docker-stats-console",
         )

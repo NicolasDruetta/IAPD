@@ -163,15 +163,20 @@ def append_console_buffer(
     if len(buffer) > line_limit:
         del buffer[:-line_limit]
 
-def count_processed_data(path: Path | None, console_name: str) -> int:
+def count_processed_data(
+    path: Path | None,
+    console_name: str,
+    lines: list[str] | None = None,
+) -> int:
     """Cuento datos procesados sin contar líneas ni lotes del log."""
 
-    if path is None or not path.exists():
-        return 0
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        return 0
+    if lines is None:
+        if path is None or not path.exists():
+            return 0
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            return 0
     if console_name == "kafka":
         totals = [
             int(value)
@@ -198,18 +203,30 @@ def count_processed_data(path: Path | None, console_name: str) -> int:
             for value in re.findall(r"registros_nuevos=(\d+)", line)
         )
     if console_name == "postgresql":
-        return get_postgresql_counters(path)["total"]
+        return get_postgresql_counters(path, lines=lines)["total"]
     return 0
 
-def get_postgresql_counters(path: Path | None) -> dict[str, int]:
+def get_postgresql_counters(
+    path: Path | None,
+    lines: list[str] | None = None,
+    previous: dict[str, int] | None = None,
+) -> dict[str, int]:
     """Leo los últimos contadores confirmados del log PostgreSQL."""
 
-    if path is None or not path.exists():
-        return {"events": 0, "metrics": 0, "answers": 0, "total": 0, "updates": 0}
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        return {"events": 0, "metrics": 0, "answers": 0, "total": 0, "updates": 0}
+    counters = previous or {
+        "events": 0,
+        "metrics": 0,
+        "answers": 0,
+        "total": 0,
+        "updates": 0,
+    }
+    if lines is None:
+        if path is None or not path.exists():
+            return counters
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            return counters
     for line in reversed(lines):
         match = re.search(
             r"eventos_recibidos=(\d+) \| métricas=(\d+) \| respuestas=(\d+) "
@@ -225,4 +242,4 @@ def get_postgresql_counters(path: Path | None) -> dict[str, int]:
                 "total": total,
                 "updates": updates,
             }
-    return {"events": 0, "metrics": 0, "answers": 0, "total": 0, "updates": 0}
+    return counters

@@ -14,11 +14,12 @@ from datetime import datetime, timezone
 AIRFLOW_URL = os.getenv("AIRFLOW_API_URL", "http://airflow-webserver:8080")
 AIRFLOW_USER = os.getenv("AIRFLOW_USER", "airflow")
 AIRFLOW_PASSWORD = os.getenv("AIRFLOW_PASSWORD", "airflow")
+CANCEL_TIMEOUT_SECONDS = 10
 DAG_ID = "iapd_post_storage"
 _DAG_RUN_LOCK = threading.RLock()
 _CANCELLING_RUNS: set[str] = set()
 
-def _get_token() -> str:
+def _get_token(timeout: float = 15) -> str:
     """Obtengo el token JWT real del API de Airflow 3."""
 
     payload = json.dumps(
@@ -30,7 +31,7 @@ def _get_token() -> str:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         token = json.load(response).get("access_token")
     if not token:
         raise RuntimeError("Airflow no devolvió un token JWT.")
@@ -103,10 +104,24 @@ def trigger_batch(run_id: str, batch_id: int) -> bool:
 def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
     """Cancelo un RUN detenido o espero que complete si finalizó normalmente."""
 
+    deadline = (
+        time.monotonic() + CANCEL_TIMEOUT_SECONDS
+        if cancel_pending
+        else None
+    )
     if cancel_pending:
         with _DAG_RUN_LOCK:
             _CANCELLING_RUNS.add(run_id)
-    token = _get_token()
+    token_timeout = 2 if cancel_pending else 15
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError(
+                f"Se agotó el plazo de {CANCEL_TIMEOUT_SECONDS} segundos "
+                f"para cancelar los DAG Runs del RUN {run_id}."
+            )
+        token_timeout = min(token_timeout, remaining)
+    token = _get_token(token_timeout)
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
@@ -115,6 +130,11 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
     limit = 100
 
     while True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RuntimeError(
+                f"Se agotó el plazo de {CANCEL_TIMEOUT_SECONDS} segundos "
+                f"para cancelar los DAG Runs del RUN {run_id}."
+            )
         active_runs = []
         offset = 0
         while True:
@@ -124,7 +144,19 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
                 headers=headers,
             )
             try:
-                with urllib.request.urlopen(request, timeout=15) as response:
+                request_timeout = 2 if cancel_pending else 15
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise RuntimeError(
+                            f"Se agotó el plazo de {CANCEL_TIMEOUT_SECONDS} "
+                            f"segundos para cancelar los DAG Runs del RUN {run_id}."
+                        )
+                    request_timeout = min(request_timeout, remaining)
+                with urllib.request.urlopen(
+                    request,
+                    timeout=request_timeout,
+                ) as response:
                     dag_runs = json.load(response).get("dag_runs", [])
             except (OSError, urllib.error.URLError, ValueError) as error:
                 raise RuntimeError(
@@ -155,7 +187,16 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
                 headers=headers,
             )
             try:
-                with urllib.request.urlopen(task_request, timeout=15) as response:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError(
+                        f"Se agotó el plazo de {CANCEL_TIMEOUT_SECONDS} "
+                        f"segundos para cancelar los DAG Runs del RUN {run_id}."
+                    )
+                with urllib.request.urlopen(
+                    task_request,
+                    timeout=2,
+                ) as response:
                     task_instances = json.load(response).get(
                         "task_instances",
                         [],
@@ -184,7 +225,16 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
                     method="PATCH",
                 )
                 try:
-                    with urllib.request.urlopen(patch_task, timeout=15):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise RuntimeError(
+                            f"Se agotó el plazo de {CANCEL_TIMEOUT_SECONDS} "
+                            f"segundos para cancelar los DAG Runs del RUN {run_id}."
+                        )
+                    with urllib.request.urlopen(
+                        patch_task,
+                        timeout=2,
+                    ):
                         pass
                 except (OSError, urllib.error.URLError, ValueError) as error:
                     raise RuntimeError(
@@ -200,9 +250,20 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
                 method="PATCH",
             )
             try:
-                with urllib.request.urlopen(patch_dag_run, timeout=15):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError(
+                        f"Se agotó el plazo de {CANCEL_TIMEOUT_SECONDS} "
+                        f"segundos para cancelar los DAG Runs del RUN {run_id}."
+                    )
+                with urllib.request.urlopen(
+                    patch_dag_run,
+                    timeout=2,
+                ):
                     pass
             except (OSError, urllib.error.URLError, ValueError) as error:
                 raise RuntimeError(
                     f"No se pudo cancelar el DAG Run {dag_run_id}: {error}"
                 ) from error
+
+        return

@@ -26,6 +26,11 @@ def persist_analysis(
             _STATUS_CALLBACK(run_id, "PostgreSQL_start")
         with database.get_postgresql_connection() as connection:
             database.ensure_tables(connection)
+            functions.append_console_log(
+                run_id,
+                "postgresql",
+                "POSTGRES | iniciando persistencia",
+            )
             persistence_counts = database.persist_analysis(
                 connection,
                 run_id,

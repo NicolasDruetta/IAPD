@@ -1199,7 +1199,7 @@ def render_controller_console() -> None:
         st.caption(f"Eventos recibidos: **{execution_state['line_number']}**.")
         st.download_button(
             "↓",
-            data=execution_path.read_bytes() if execution_path is not None and execution_path.exists() else b"",
+            data=lambda path=execution_path: path.read_bytes() if path is not None and path.exists() else b"",
             file_name=execution_path.name if execution_path is not None else "01_python_controller_log.txt",
             mime="text/plain",
             key=f"download-execution-log-console-{run_id or 'no-run'}",
@@ -1216,15 +1216,16 @@ def get_kafka_confirmed_count(
 ) -> int:
     """Conservo el último total Kafka confirmado observado para el RUN."""
 
-    state_key = f"kafka-confirmed-count-{run_id or 'empty'}"
-    if active or state_key not in st.session_state:
-        current_count = functions.count_processed_data(
-            kafka_path,
-            "kafka",
-        )
-        previous_count = int(st.session_state.get(state_key, 0))
-        st.session_state[state_key] = max(previous_count, current_count)
-    return int(st.session_state[state_key])
+    state = get_console_state("kafka-log-console", run_id)
+    get_console_buffer_view(
+        run_id,
+        "kafka",
+        kafka_path,
+        state,
+        False,
+        read_updates=active,
+    )
+    return int(state.get("processed_count", 0))
 
 def get_processed_count(
     path: Path | None,
@@ -1234,13 +1235,16 @@ def get_processed_count(
 ) -> int:
     """Conservo el último contador confirmado cuando el RUN ya terminó."""
 
-    state_key = f"{console_name}-processed-count-{run_id or 'empty'}"
-    if active or state_key not in st.session_state:
-        st.session_state[state_key] = functions.count_processed_data(
-            path,
-            console_name,
-        )
-    return int(st.session_state[state_key])
+    state = get_console_state(f"{console_name}-log-console", run_id)
+    get_console_buffer_view(
+        run_id,
+        console_name,
+        path,
+        state,
+        False,
+        read_updates=active,
+    )
+    return int(state.get("processed_count", 0))
 
 def render_alpaca_console() -> None:
     """Muestro la consola de descarga de Alpaca."""
@@ -1273,7 +1277,7 @@ def render_alpaca_console() -> None:
         )
         st.download_button(
             "↓",
-            data=alpaca_path.read_bytes() if alpaca_path is not None and alpaca_path.exists() else b"",
+            data=lambda path=alpaca_path: path.read_bytes() if path is not None and path.exists() else b"",
             file_name=alpaca_path.name if alpaca_path is not None else "02_alpaca_stream_log.txt",
             mime="text/plain",
             key=f"download-alpaca-log-console-{run_id or 'no-run'}",
@@ -1300,14 +1304,18 @@ def render_kafka_console() -> None:
     if not kafka_lines and kafka_state["line_number"] == 0:
         kafka_lines = ["Kafka | esperando datos para publicar."]
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
-        processed_count = get_kafka_confirmed_count(kafka_path, run_id)
+        processed_count = get_kafka_confirmed_count(
+            kafka_path,
+            run_id,
+            is_active,
+        )
         st.caption(
             f"Eventos recibidos: **{kafka_state['line_number']}**. "
             f"Datos procesados: **{processed_count}**."
         )
         st.download_button(
             "↓",
-            data=kafka_path.read_bytes() if kafka_path is not None and kafka_path.exists() else b"",
+            data=lambda path=kafka_path: path.read_bytes() if path is not None and path.exists() else b"",
             file_name=kafka_path.name if kafka_path is not None else "03_apache_kafka_log.txt",
             mime="text/plain",
             key=f"download-kafka-log-console-{run_id or 'no-run'}",
@@ -1340,7 +1348,7 @@ def render_spark_console() -> None:
         )
         st.download_button(
             "↓",
-            data=spark_path.read_bytes() if spark_path is not None and spark_path.exists() else b"",
+            data=lambda path=spark_path: path.read_bytes() if path is not None and path.exists() else b"",
             file_name=spark_path.name if spark_path is not None else "04_apache_spark_log.txt",
             mime="text/plain",
             key=f"download-spark-log-console-{run_id or 'no-run'}",
@@ -1371,7 +1379,7 @@ def render_hadoop_console() -> None:
         lines = ["Hadoop HDFS | esperando datos de Spark para escribir Parquet."]
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         st.caption(f"Operaciones confirmadas: **{state['line_number']}**.")
-        st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "05_apache_hadoop_log.txt", mime="text/plain", key=f"download-hadoop-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
+        st.download_button("↓", data=lambda log_path=path: log_path.read_bytes() if log_path and log_path.exists() else b"", file_name=path.name if path else "05_apache_hadoop_log.txt", mime="text/plain", key=f"download-hadoop-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
     render_log_console(lines, "hadoop-log-console")
     st.caption(
         "**[HDFS NameNode ↗](http://localhost:9870)** &nbsp;-&nbsp; "
@@ -1397,9 +1405,12 @@ def render_airflow_console() -> None:
         lines = ["Airflow | esperando tareas posteriores a HDFS."]
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         st.caption(f"Estados registrados: **{state['line_number']}**.")
-        st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "06_apache_airflow_log.txt", mime="text/plain", key=f"download-airflow-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
+        st.download_button("↓", data=lambda log_path=path: log_path.read_bytes() if log_path and log_path.exists() else b"", file_name=path.name if path else "06_apache_airflow_log.txt", mime="text/plain", key=f"download-airflow-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
     render_log_console(lines, "airflow-log-console")
-    st.caption("**[Airflow DAGs ↗](http://localhost:8083)**")
+    st.caption(
+        "**[Airflow DAGs ↗](http://localhost:8083)** &nbsp;-&nbsp; "
+        "**[DAG Runs ↗](http://localhost:8083/dag_runs)**"
+    )
 
 def render_pandas_console() -> None:
     """Muestro la consola de análisis de Pandas."""
@@ -1424,7 +1435,7 @@ def render_pandas_console() -> None:
         )
         st.download_button(
             "↓",
-            data=pandas_path.read_bytes() if pandas_path is not None and pandas_path.exists() else b"",
+            data=lambda path=pandas_path: path.read_bytes() if path is not None and path.exists() else b"",
             file_name=pandas_path.name if pandas_path is not None else "07_pandas_log.txt",
             mime="text/plain",
             key=f"download-pandas-log-console-{run_id or 'no-run'}",
@@ -1452,12 +1463,10 @@ def render_postgresql_console() -> None:
     postgresql_lines = [format_presentation_log_line(line) for line in postgresql_records]
     if not postgresql_lines and postgresql_state["line_number"] == 0:
         postgresql_lines = ["PostgreSQL | esperando datos para guardar en la base."]
-    counters_key = f"postgresql-counters-{run_id or 'empty'}"
-    if is_active or counters_key not in st.session_state:
-        st.session_state[counters_key] = functions.get_postgresql_counters(
-            postgresql_path
-        )
-    postgresql_counters = st.session_state[counters_key]
+    postgresql_counters = postgresql_state.get(
+        "postgresql_counters",
+        {"events": 0, "metrics": 0, "answers": 0, "total": 0, "updates": 0},
+    )
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         st.caption(
             f"Eventos recibidos: **{postgresql_counters['events']}**. "
@@ -1467,7 +1476,7 @@ def render_postgresql_console() -> None:
         )
         st.download_button(
             "↓",
-            data=postgresql_path.read_bytes() if postgresql_path is not None and postgresql_path.exists() else b"",
+            data=lambda path=postgresql_path: path.read_bytes() if path is not None and path.exists() else b"",
             file_name=postgresql_path.name if postgresql_path is not None else "08_postgresql_log.txt",
             mime="text/plain",
             key=f"download-postgresql-log-console-{run_id or 'no-run'}",
@@ -1610,9 +1619,22 @@ def get_console_buffer_view(
         console_state["line_number"] = 0
         console_state["buffer"] = []
         console_state["file_position"] = 0
+        console_state["processed_count"] = 0
+        console_state["postgresql_counters"] = {
+            "events": 0,
+            "metrics": 0,
+            "answers": 0,
+            "total": 0,
+            "updates": 0,
+        }
         return [], 0, 0, True, False
     if not read_updates and "buffer" in console_state:
         return console_state["buffer"], 0, console_state["line_number"], True, False
+    new_lines: list[str] = []
+    counters_initialized = (
+        "processed_count" in console_state
+        or "postgresql_counters" in console_state
+    )
     if "buffer" not in console_state:
         lines, file_size, total = functions.read_console_tail(console_path, 200)
         console_state["buffer"] = lines
@@ -1631,6 +1653,9 @@ def get_console_buffer_view(
             console_state["buffer"] = []
             console_state["line_number"] = 0
             console_state["file_position"] = 0
+            console_state.pop("processed_count", None)
+            console_state.pop("postgresql_counters", None)
+            counters_initialized = False
         new_lines, file_size = functions.read_console_buffer(
             console_path,
             console_state.get("file_position", 0),
@@ -1653,6 +1678,36 @@ def get_console_buffer_view(
         console_state["buffer"] = lines
         console_state["file_position"] = file_size
         console_state["line_number"] = total
+    if console_name == "postgresql":
+        if not counters_initialized:
+            console_state["postgresql_counters"] = functions.get_postgresql_counters(
+                console_path
+            )
+        elif new_lines:
+            console_state["postgresql_counters"] = functions.get_postgresql_counters(
+                None,
+                lines=new_lines,
+                previous=console_state["postgresql_counters"],
+            )
+    elif console_name in {"kafka", "spark", "pandas"}:
+        if not counters_initialized:
+            console_state["processed_count"] = functions.count_processed_data(
+                console_path,
+                console_name,
+            )
+        elif new_lines:
+            new_count = functions.count_processed_data(
+                None,
+                console_name,
+                lines=new_lines,
+            )
+            if console_name == "kafka":
+                console_state["processed_count"] = max(
+                    console_state["processed_count"],
+                    new_count,
+                )
+            else:
+                console_state["processed_count"] += new_count
     return console_state["buffer"], 0, console_state["line_number"], True, False
 
 def get_console_state(console_id: str, run_id: str | None) -> dict[str, Any]:
