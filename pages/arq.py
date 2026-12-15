@@ -32,9 +32,11 @@ st.subheader("Configuración")
 renders.render_config()
 st.divider()
 st.subheader("Docker Stats")
+renders.render_live_indicator("Docker Stats", "live-stats")
 functions_arq.render_docker_stats()
 st.divider()
 st.subheader("Arquitectura")
+renders.render_live_indicator("Arquitectura", "live-arq")
 
 ARQ_COMPONENT = st.components.v2.component(
     name="apache_big_data_lab.arq_architecture",

@@ -18,18 +18,18 @@ def _load(name: str, filename: str):
     return module
 
 def _record_task_failure(context):
-    """Registro el fallo definitivo de una tarea despu\u00e9s de sus reintentos."""
+    """Notifico al Controller el fallo definitivo del DAG Run."""
 
     dag_run = context.get("dag_run")
     conf = dag_run.conf if dag_run is not None else {}
     run_id = conf.get("run_id") if isinstance(conf, dict) else None
     task_instance = context.get("task_instance")
     task_id = getattr(task_instance, "task_id", "unknown")
-    stage, console_name = {
-        "detect_hdfs_parquet": ("Hadoop", "hadoop"),
-        "pandas_analysis": ("Pandas", "pandas"),
-        "postgresql_persistence": ("PostgreSQL", "postgresql"),
-    }.get(task_id, ("Airflow", None))
+    console_name = {
+        "detect_hdfs_parquet": "hadoop",
+        "pandas_analysis": "pandas",
+        "postgresql_persistence": "postgresql",
+    }.get(task_id)
     error = context.get("exception") or "La tarea terminó en estado failed."
     error_text = str(error).replace("\r", " ").replace("\n", " ")
     if not isinstance(run_id, str):
@@ -38,7 +38,7 @@ def _record_task_failure(context):
     functions.append_console_log(
         run_id,
         "airflow",
-        f"AIRFLOW | ERROR | tarea_fallida | task_id={task_id} | etapa={stage} | causa={error_text}",
+        f"AIRFLOW | ERROR | tarea_fallida | task_id={task_id} | causa={error_text}",
     )
     if console_name is not None:
         functions.append_console_log(

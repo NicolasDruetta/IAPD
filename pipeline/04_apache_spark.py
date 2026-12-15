@@ -357,16 +357,12 @@ def has_active_query(run_id: str | None = None) -> bool:
             failure_message = (
                 f"No se pudo comprobar el estado de Structured Streaming: {error}"
             )
-        with _SPARK_LOCK:
-            state = _RUN_STATES.get(current_run_id)
-            should_report = state is not None and not state.get("failure_reported")
-        if should_report:
-            functions.append_console_log(
-                current_run_id,
-                "spark",
-                f"ERROR | Structured Streaming | {failure_message}",
-            )
-            _notify_fatal_error(current_run_id, failure_message)
+        functions.append_console_log(
+            current_run_id,
+            "spark",
+            f"ERROR | Structured Streaming | {failure_message}",
+        )
+        _notify_fatal_error(current_run_id, failure_message)
     return False
 
 def reset_spark_runtime() -> None:

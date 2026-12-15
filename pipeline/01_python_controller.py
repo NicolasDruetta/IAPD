@@ -1009,27 +1009,7 @@ def _supervise_heartbeat(service: Any) -> None:
     while True:
         snapshot = service.get_snapshot()
         end_reason = str(snapshot.get("end_reason") or "")
-        if snapshot.get("status") == "Error":
-            error_stage = {
-                "error_alpaca": "Alpaca",
-                "error_kafka": "Kafka",
-                "error_spark": "Spark",
-                "error_hadoop": "Hadoop",
-                "error_airflow": "Airflow",
-            }.get(end_reason, "Alpaca")
-            fail_run(
-                run_id,
-                str(snapshot.get("error") or "La etapa Alpaca terminó con error."),
-                error_stage,
-            )
-            return
         if end_reason:
-            if (
-                snapshot.get("status") == "Finalizando"
-                and end_reason.startswith("error_")
-            ):
-                threading.Event().wait(1)
-                continue
             return
         if not service.is_active():
             fail_run(
@@ -1040,14 +1020,7 @@ def _supervise_heartbeat(service: Any) -> None:
             return
         _start_pending_spark(run_id)
         if run_id in _SPARK_STARTED_RUNS and _SPARK_MODULE is not None:
-            if not _SPARK_MODULE.has_active_query(run_id):
-                if service.get_snapshot().get("end_reason") is None:
-                    fail_run(
-                        run_id,
-                        "Structured Streaming terminó inesperadamente.",
-                        "Spark",
-                    )
-                return
+            _SPARK_MODULE.has_active_query(run_id)
         for log_name, notifications in stage_logs:
             with _MANAGER_LOCK:
                 pending_notifications = tuple(
@@ -1074,17 +1047,10 @@ def _supervise_heartbeat(service: Any) -> None:
             failure_marker = "AIRFLOW | ERROR | tarea_fallida |"
             if failure_marker not in line:
                 continue
-            failure_header, _, failure_cause = line.partition(" | causa=")
-            failure_fields = {
-                key: value
-                for field in failure_header.split(" | ")
-                if "=" in field
-                for key, value in (field.split("=", 1),)
-            }
             fail_run(
                 run_id,
-                failure_cause or line,
-                failure_fields.get("etapa", "Airflow"),
+                line.partition(" | causa=")[2] or line,
+                "Airflow",
             )
             return
         if service.heartbeat_elapsed() >= HEARTBEAT_TIMEOUT_MINUTES * 60:
