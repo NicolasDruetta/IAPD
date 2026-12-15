@@ -374,7 +374,7 @@
 
 #arq .arq-config-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.15rem 0.4rem;
 }
 
@@ -400,10 +400,6 @@
     font-size: 0.62rem;
     line-height: 1.3;
     overflow-wrap: anywhere;
-}
-
-#arq .arq-spark-config .arq-config-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 #arq .arq-card h3 {
@@ -826,4 +822,212 @@
     #arq .arq-grid-8 {
         grid-template-columns: repeat(4, 1fr);
     }
+}
+
+/* Paleta de Arquitectura para el tema claro. */
+#arq :is(.arq-controller) {
+    --arq-stage-border: #D64B45;
+    --arq-stage-background: #FDF6F6;
+    --arq-stage-header: #F3C9C7;
+    --arq-stage-config: #F8E0DF;
+    --arq-stage-inner: #DE6F6A;
+    --arq-stage-metric: #FEFAF9;
+    --arq-stage-text: #762926;
+}
+
+#arq :is(.arq-alpaca) {
+    --arq-stage-border: #E68A43;
+    --arq-stage-background: #FEF9F6;
+    --arq-stage-header: #F8DCC7;
+    --arq-stage-config: #FBEBDF;
+    --arq-stage-inner: #EBA169;
+    --arq-stage-metric: #FEFBF9;
+    --arq-stage-text: #7F4C25;
+}
+
+#arq :is(.arq-memory) {
+    --arq-stage-border: #C9A421;
+    --arq-stage-background: #FCFAF4;
+    --arq-stage-header: #EFE4BC;
+    --arq-stage-config: #F6F0D9;
+    --arq-stage-inner: #D4B64D;
+    --arq-stage-metric: #FDFCF8;
+    --arq-stage-text: #6F5A12;
+}
+
+#arq :is(.arq-kafka) {
+    --arq-stage-border: #92AA38;
+    --arq-stage-background: #FAFBF5;
+    --arq-stage-header: #DEE6C3;
+    --arq-stage-config: #ECF1DD;
+    --arq-stage-inner: #A8BB60;
+    --arq-stage-metric: #FCFCF9;
+    --arq-stage-text: #505E1F;
+}
+
+#arq :is(.arq-streaming) {
+    --arq-stage-border: #389759;
+    --arq-stage-background: #F5FAF7;
+    --arq-stage-header: #C3E0CD;
+    --arq-stage-config: #DDEDE3;
+    --arq-stage-inner: #60AC7A;
+    --arq-stage-metric: #F9FCFA;
+    --arq-stage-text: #1F5331;
+}
+
+#arq :is(.arq-spark-summary, .arq-spark-detail) {
+    --arq-stage-border: #159C99;
+    --arq-stage-background: #F3FAFA;
+    --arq-stage-header: #B9E1E0;
+    --arq-stage-config: #D7EEEE;
+    --arq-stage-inner: #44B0AD;
+    --arq-stage-metric: #F8FCFC;
+    --arq-stage-text: #0C5654;
+}
+
+#arq :is(.arq-hadoop) {
+    --arq-stage-border: #429BC8;
+    --arq-stage-background: #F6FAFC;
+    --arq-stage-header: #C6E1EE;
+    --arq-stage-config: #DFEEF6;
+    --arq-stage-inner: #68AFD3;
+    --arq-stage-metric: #F9FCFD;
+    --arq-stage-text: #24556E;
+}
+
+#arq :is(.arq-parquet) {
+    --arq-stage-border: #3978C3;
+    --arq-stage-background: #F5F8FC;
+    --arq-stage-header: #C4D6ED;
+    --arq-stage-config: #DDE8F5;
+    --arq-stage-inner: #6193CF;
+    --arq-stage-metric: #F9FBFD;
+    --arq-stage-text: #1F426B;
+}
+
+#arq :is(.arq-airflow) {
+    --arq-stage-border: #575CC1;
+    --arq-stage-background: #F7F7FC;
+    --arq-stage-header: #CDCEEC;
+    --arq-stage-config: #E2E3F4;
+    --arq-stage-inner: #797DCD;
+    --arq-stage-metric: #FAFAFD;
+    --arq-stage-text: #30336A;
+}
+
+#arq :is(.arq-pandas) {
+    --arq-stage-border: #824BB2;
+    --arq-stage-background: #F9F6FB;
+    --arq-stage-header: #DAC9E8;
+    --arq-stage-config: #EAE0F2;
+    --arq-stage-inner: #9B6FC1;
+    --arq-stage-metric: #FBFAFD;
+    --arq-stage-text: #482962;
+}
+
+#arq :is(.arq-postgresql) {
+    --arq-stage-border: #BC4596;
+    --arq-stage-background: #FCF6FA;
+    --arq-stage-header: #EBC7E0;
+    --arq-stage-config: #F4DFED;
+    --arq-stage-inner: #C96AAB;
+    --arq-stage-metric: #FDF9FC;
+    --arq-stage-text: #672652;
+}
+
+#arq :is(.arq-streamlit) {
+    --arq-stage-border: #D65F85;
+    --arq-stage-background: #FDF7F9;
+    --arq-stage-header: #F3CFDA;
+    --arq-stage-config: #F8E4EA;
+    --arq-stage-inner: #DE7F9D;
+    --arq-stage-metric: #FEFAFB;
+    --arq-stage-text: #763449;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-card,
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail {
+    border-color: var(--arq-stage-border);
+    background: var(--arq-stage-background);
+    color: var(--arq-stage-text) !important;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-card-header {
+    border-bottom-color: var(--arq-stage-inner);
+    background: var(--arq-stage-header);
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-card-header .arq-subtitle {
+    color: var(--arq-stage-text) !important;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-card .arq-card-config,
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-card-config {
+    border-color: var(--arq-stage-inner);
+    background: var(--arq-stage-config);
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-card .arq-card-body > p:not(.arq-subtitle),
+.stApp:has(.st-key-theme-light) #arq .arq-card .arq-grid-3 > div,
+.stApp:has(.st-key-theme-light) #arq .arq-card .arq-grid-8 > div {
+    border-color: var(--arq-stage-inner);
+    background: var(--arq-stage-metric);
+    color: var(--arq-stage-text);
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail h3 {
+    background: var(--arq-stage-header);
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-spark-microbatch, .arq-driver, .arq-manager, .arq-worker, .arq-process, .arq-component-config, .arq-stage-diagram, .arq-thread-pool, .arq-slot, .arq-core, .arq-spark-partitions > div, .arq-slot span, .arq-manager > p, .arq-stage-diagram > div span, .arq-stage-diagram strong),
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail > p {
+    border-color: var(--arq-stage-border);
+    color: var(--arq-stage-text);
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-spark-microbatch {
+    background: #E8F5F5;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-spark-partitions > div {
+    background: #BDE3E2;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-driver, .arq-manager, .arq-worker) {
+    background: #EAF6F6;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-process, .arq-manager > p, .arq-stage-diagram > div span, .arq-stage-diagram strong, .arq-log),
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail > p {
+    background: var(--arq-stage-metric);
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-stage-diagram {
+    background: #DCF0F0;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-component-config, .arq-thread-pool) {
+    background: #D5EDED;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-slot,
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-slot span {
+    background: var(--arq-stage-background);
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-core {
+    background: #DEF1F1;
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-process small, .arq-slot small, .arq-core small, .arq-log) {
+    color: var(--arq-stage-text);
+}
+
+.stApp:has(.st-key-theme-light) #arq :is(.arq-card, .arq-spark-detail) :is(h3, h4, p, b, strong, span, small) {
+    color: var(--arq-stage-text);
+}
+
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-process, .arq-log),
+.stApp:has(.st-key-theme-light) #arq .arq-spark-detail > p {
+    border-color: var(--arq-stage-inner);
 }
