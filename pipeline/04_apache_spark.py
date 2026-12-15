@@ -483,7 +483,12 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
         if processed_frame is not None:
             processed_frame.unpersist()
         if spark_context is not None:
-            spark_context.clearJobGroup()
+            for property_name in (
+                "spark.jobGroup.id",
+                "spark.job.description",
+                "spark.job.interruptOnCancel",
+            ):
+                spark_context.setLocalProperty(property_name, None)
 
 def consolidate_parquet(run_id: str) -> bool:
     """Confirmo que HDFS conserva todos los fragmentos publicados del RUN."""
