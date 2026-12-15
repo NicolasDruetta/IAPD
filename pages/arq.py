@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 st.set_page_config(
-    page_title="Apache Big Data Lab",
+    page_title="Apache Big Data Lab (Arq)",
     page_icon="assets/icon.png",
     layout="wide",
 )

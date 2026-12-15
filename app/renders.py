@@ -1373,8 +1373,8 @@ def render_hadoop_console() -> None:
         st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "05_apache_hadoop_log.txt", mime="text/plain", key=f"download-hadoop-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
     render_log_console(lines, "hadoop-log-console")
     st.caption(
-        "**[HDFS NameNode ?](http://localhost:9870)** &nbsp;-&nbsp; "
-        "**[HDFS Explorer ?](http://localhost:9870/explorer.html)**"
+        "**[HDFS NameNode ↗](http://localhost:9870)** &nbsp;-&nbsp; "
+        "**[HDFS Explorer ↗](http://localhost:9870/explorer.html)**"
     )
 
 def render_airflow_console() -> None:
@@ -1398,7 +1398,7 @@ def render_airflow_console() -> None:
         st.caption(f"Estados registrados: **{state['line_number']}**.")
         st.download_button("↓", data=path.read_bytes() if path and path.exists() else b"", file_name=path.name if path else "06_apache_airflow_log.txt", mime="text/plain", key=f"download-airflow-log-console-{run_id or 'no-run'}", help="Descargar log completo", type="secondary", width=36)
     render_log_console(lines, "airflow-log-console")
-    st.caption("**[Airflow DAGs ?](http://localhost:8083)**")
+    st.caption("**[Airflow DAGs ↗](http://localhost:8083)**")
 
 def render_pandas_console() -> None:
     """Muestro la consola de análisis de Pandas."""

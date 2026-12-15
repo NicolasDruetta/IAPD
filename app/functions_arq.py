@@ -49,23 +49,33 @@ def _stage_status(
 
     if not run_id:
         return {"message": "Esperando ejecución", "class_name": "arq-status-idle"}
-    if stage == "controller" and run_status == "Error":
-        return {"message": "Ejecución finalizada por error", "class_name": "arq-status-error"}
-    if end_reason == f"error_{stage}":
-        return {"message": "Finalizada por error", "class_name": "arq-status-error"}
     if run_status == "Error":
-        if completed:
-            return {"message": "Finalizada correctamente", "class_name": "arq-status-idle"}
-        message = "Interrumpida por error del pipeline" if started else "No iniciada por error del pipeline"
+        error_stage = end_reason.removeprefix("error_")
+        stage_names = {
+            "controller": "Controller",
+            "pipeline": "Controller",
+            "alpaca": "Alpaca API",
+            "kafka": "Kafka",
+            "streaming": "Kafka",
+            "spark": "Spark",
+            "hadoop": "Hadoop HDFS",
+            "airflow": "Airflow",
+            "pandas": "Pandas",
+            "postgresql": "PostgreSQL",
+        }
+        cause = stage_names.get(error_stage)
+        message = (
+            f"Interrumpida por error de {cause}"
+            if cause
+            else "Interrumpida por error del pipeline"
+        )
         return {"message": message, "class_name": "arq-status-error"}
     if run_status == "Completado":
         return {"message": "Finalizada correctamente", "class_name": "arq-status-idle"}
     if run_status == "Detenido":
-        if completed:
-            return {"message": "Finalizada correctamente", "class_name": "arq-status-idle"}
-        return {"message": "Detenida", "class_name": "arq-status-idle"}
+        return {"message": "Detenida por el usuario", "class_name": "arq-status-idle"}
     if stage == "alpaca" and completed:
-        return {"message": "Finalizada correctamente", "class_name": "arq-status-idle"}
+        return {"message": "Descarga finalizada", "class_name": "arq-status-idle"}
     if run_active and started:
         return {"message": "En ejecución", "class_name": "arq-status-running"}
     return {"message": "Esperando etapa", "class_name": "arq-status-idle"}
