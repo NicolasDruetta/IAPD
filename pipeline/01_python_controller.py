@@ -413,10 +413,10 @@ def _start_pending_spark(run_id: str) -> None:
             _SPARK_STARTED_RUNS.discard(run_id)
         functions.append_console_log(
             run_id,
-            "controller",
-            f"Python | ERROR Spark | causa={error}",
+            "spark",
+            f"ERROR | inicio Structured Streaming | causa={error}",
         )
-        fail_active_run(str(error))
+        fail_run(run_id, str(error), "Spark")
 
 def _notify_stage_status(
     run_id: str,
@@ -470,6 +470,11 @@ def _coordinate_written_batch(
         _notify_stage_status(run_id, "Hadoop_success")
         _notify_stage_status(run_id, "HDFS_success")
     except Exception as error:
+        functions.append_console_log(
+            run_id,
+            "hadoop",
+            f"ERROR | escritura HDFS | batch_id={batch_id} | causa={error}",
+        )
         fail_run(run_id, str(error), "Hadoop")
         return False
 
@@ -481,6 +486,12 @@ def _coordinate_written_batch(
         _notify_stage_status(run_id, "Airflow_success")
         _notify_stage_status(run_id, "Airflow_queued")
     except Exception as error:
+        if airflow_module is None:
+            functions.append_console_log(
+                run_id,
+                "airflow",
+                f"ERROR | coordinaci\u00f3n del DAG | batch_id={batch_id} | causa={error}",
+            )
         fail_run(run_id, str(error), "Airflow")
         return False
     return True
@@ -993,10 +1004,50 @@ def _supervise_heartbeat(service: Any) -> None:
             ),
         ),
     )
-    while service.is_active():
-        if service.get_snapshot()["end_reason"] is not None:
+    log_positions: dict[str, int] = {}
+    airflow_log_name = f"{run_id}_06_apache_airflow_log.txt"
+    while True:
+        snapshot = service.get_snapshot()
+        end_reason = str(snapshot.get("end_reason") or "")
+        if snapshot.get("status") == "Error":
+            error_stage = {
+                "error_alpaca": "Alpaca",
+                "error_kafka": "Kafka",
+                "error_spark": "Spark",
+                "error_hadoop": "Hadoop",
+                "error_airflow": "Airflow",
+            }.get(end_reason, "Alpaca")
+            fail_run(
+                run_id,
+                str(snapshot.get("error") or "La etapa Alpaca terminó con error."),
+                error_stage,
+            )
+            return
+        if end_reason:
+            if (
+                snapshot.get("status") == "Finalizando"
+                and end_reason.startswith("error_")
+            ):
+                threading.Event().wait(1)
+                continue
+            return
+        if not service.is_active():
+            fail_run(
+                run_id,
+                f"La etapa Alpaca terminó inesperadamente: {snapshot.get('status')}.",
+                "Alpaca",
+            )
             return
         _start_pending_spark(run_id)
+        if run_id in _SPARK_STARTED_RUNS and _SPARK_MODULE is not None:
+            if not _SPARK_MODULE.has_active_query(run_id):
+                if service.get_snapshot().get("end_reason") is None:
+                    fail_run(
+                        run_id,
+                        "Structured Streaming terminó inesperadamente.",
+                        "Spark",
+                    )
+                return
         for log_name, notifications in stage_logs:
             with _MANAGER_LOCK:
                 pending_notifications = tuple(
@@ -1007,13 +1058,35 @@ def _supervise_heartbeat(service: Any) -> None:
             if not pending_notifications:
                 continue
             log_path = functions.DATA_DIRECTORY / "runs" / log_name
-            try:
-                log_contents = log_path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
+            log_lines, log_positions[log_name] = functions.read_console_buffer(
+                log_path,
+                log_positions.get(log_name, 0),
+            )
             for stage, message in pending_notifications:
-                if message in log_contents:
+                if any(message in line for line in log_lines):
                     _notify_stage_status(run_id, stage)
+        airflow_log_path = functions.DATA_DIRECTORY / "runs" / airflow_log_name
+        airflow_lines, log_positions[airflow_log_name] = functions.read_console_buffer(
+            airflow_log_path,
+            log_positions.get(airflow_log_name, 0),
+        )
+        for line in airflow_lines:
+            failure_marker = "AIRFLOW | ERROR | tarea_fallida |"
+            if failure_marker not in line:
+                continue
+            failure_header, _, failure_cause = line.partition(" | causa=")
+            failure_fields = {
+                key: value
+                for field in failure_header.split(" | ")
+                if "=" in field
+                for key, value in (field.split("=", 1),)
+            }
+            fail_run(
+                run_id,
+                failure_cause or line,
+                failure_fields.get("etapa", "Airflow"),
+            )
+            return
         if service.heartbeat_elapsed() >= HEARTBEAT_TIMEOUT_MINUTES * 60:
             # Detengo la fuente primero; después cancelo Spark para este RUN.
             if get_active_service() is not service:

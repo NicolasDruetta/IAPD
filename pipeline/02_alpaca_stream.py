@@ -434,10 +434,16 @@ class AlpacaStreamingService:
             self._run_replay()
         except Exception as error:
             if not self._stop_event.is_set():
+                safe_error = self._safe_error(error)
+                functions.append_console_log(
+                    self._run_id,
+                    "alpaca",
+                    f"ERROR | descarga hist\u00f3rica | causa={safe_error}",
+                )
                 self._finish(
                     "Error",
                     "error_alpaca",
-                    self._safe_error(error),
+                    safe_error,
                 )
         finally:
             if self._stop_event.is_set():

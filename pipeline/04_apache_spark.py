@@ -326,21 +326,47 @@ def get_spark_session() -> SparkSession | None:
             _SPARK_ERROR = f"No se pudo iniciar Spark: {error}"
         return _SPARK_SESSION
 
-def has_active_query() -> bool:
-    """Indico si existe una query Structured Streaming activa en este módulo."""
+def has_active_query(run_id: str | None = None) -> bool:
+    """Compruebo las queries y notifico las que terminan inesperadamente."""
 
     with _SPARK_LOCK:
         queries = [
-            state.get("query")
-            for state in _RUN_STATES.values()
+            (current_run_id, state, state.get("query"))
+            for current_run_id, state in _RUN_STATES.items()
             if state.get("query") is not None
+            and (run_id is None or current_run_id == run_id)
         ]
-    for query in queries:
+    for current_run_id, state, query in queries:
         try:
             if query.isActive:
                 return True
-        except Exception:
-            return False
+            if state.get("stopping"):
+                continue
+            query_error = query.exception()
+            failure_message = (
+                f"Structured Streaming termin\u00f3 inesperadamente: {query_error}"
+                if query_error is not None
+                else (
+                    "Structured Streaming termin\u00f3 inesperadamente sin informar "
+                    "una excepci\u00f3n."
+                )
+            )
+        except Exception as error:
+            if state.get("stopping"):
+                continue
+            failure_message = (
+                f"No se pudo comprobar el estado de Structured Streaming: {error}"
+            )
+        with _SPARK_LOCK:
+            state = _RUN_STATES.get(current_run_id)
+            should_report = state is not None and not state.get("failure_reported")
+        if should_report:
+            functions.append_console_log(
+                current_run_id,
+                "spark",
+                f"ERROR | Structured Streaming | {failure_message}",
+            )
+            _notify_fatal_error(current_run_id, failure_message)
     return False
 
 def reset_spark_runtime() -> None:

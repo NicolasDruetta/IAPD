@@ -17,6 +17,36 @@ def _load(name: str, filename: str):
     spec.loader.exec_module(module)
     return module
 
+def _record_task_failure(context):
+    """Registro el fallo definitivo de una tarea despu\u00e9s de sus reintentos."""
+
+    dag_run = context.get("dag_run")
+    conf = dag_run.conf if dag_run is not None else {}
+    run_id = conf.get("run_id") if isinstance(conf, dict) else None
+    task_instance = context.get("task_instance")
+    task_id = getattr(task_instance, "task_id", "unknown")
+    stage, console_name = {
+        "detect_hdfs_parquet": ("Hadoop", "hadoop"),
+        "pandas_analysis": ("Pandas", "pandas"),
+        "postgresql_persistence": ("PostgreSQL", "postgresql"),
+    }.get(task_id, ("Airflow", None))
+    error = context.get("exception") or "La tarea terminó en estado failed."
+    error_text = str(error).replace("\r", " ").replace("\n", " ")
+    if not isinstance(run_id, str):
+        return
+    from app import functions
+    functions.append_console_log(
+        run_id,
+        "airflow",
+        f"AIRFLOW | ERROR | tarea_fallida | task_id={task_id} | etapa={stage} | causa={error_text}",
+    )
+    if console_name is not None:
+        functions.append_console_log(
+            run_id,
+            console_name,
+            f"ERROR | Airflow task={task_id} | causa={error_text}",
+        )
+
 def detect_hdfs(**context):
     hadoop = _load("iapd_hadoop", "05_apache_hadoop.py")
     conf = context["dag_run"].conf or {}
@@ -62,7 +92,19 @@ with DAG(
     start_date=datetime.now(timezone.utc) - timedelta(days=1),
     tags=["hdfs", "iapd", "post-storage"],
 ) as dag:
-    analyze = PythonOperator(task_id="pandas_analysis", python_callable=analyze_with_pandas)
-    detect = PythonOperator(task_id="detect_hdfs_parquet", python_callable=detect_hdfs)
-    persist = PythonOperator(task_id="postgresql_persistence", python_callable=persist_with_postgresql)
+    analyze = PythonOperator(
+        task_id="pandas_analysis",
+        python_callable=analyze_with_pandas,
+        on_failure_callback=_record_task_failure,
+    )
+    detect = PythonOperator(
+        task_id="detect_hdfs_parquet",
+        python_callable=detect_hdfs,
+        on_failure_callback=_record_task_failure,
+    )
+    persist = PythonOperator(
+        task_id="postgresql_persistence",
+        python_callable=persist_with_postgresql,
+        on_failure_callback=_record_task_failure,
+    )
     detect >> analyze >> persist
