@@ -473,7 +473,7 @@ def _snapshot_data() -> dict[str, Any]:
         analysis = database.get_market_analysis(run_id)
         if not run_active:
             st.session_state.analysis_data = analysis
-    partition_counts = {str(index): 0 for index in range(3)}
+    partition_counts = {str(index): None for index in range(3)}
     partition_lines = re.findall(r"particiones=([^ |]+)", kafka_log)
     if partition_lines:
         for item in partition_lines[-1].split(","):
@@ -497,19 +497,16 @@ def _snapshot_data() -> dict[str, Any]:
         }
         for index, worker in enumerate(cluster["workers"])
     ]
-    if not workers:
-        workers = [{
-            "name": "No observado",
-            "executor": "No observado",
-            "task": "Sin tarea observada",
-        }]
     counters = renders.functions.get_postgresql_counters(
         DATA_DIRECTORY / "runs" / f"{run_id}_08_postgresql_log.txt"
         if run_id
         else None,
     )
     downloaded = int(snapshot.get("downloaded_event_count") or 0)
-    published = _last_int(kafka_log, r"\| total=(\d+)")
+    published_match = re.findall(r"\| total=(\d+)", kafka_log)
+    published = int(published_match[-1]) if published_match else 0
+    processed_values = re.findall(r"LOAD \|.*?registros=(\d+)", spark_log)
+    analyzed_values = re.findall(r"registros_nuevos=(\d+)", pandas_log)
     run_status = snapshot.get("status") or "Listo para ejecutar"
     end_reason = str(snapshot.get("end_reason") or "")
 
@@ -597,34 +594,78 @@ def _snapshot_data() -> dict[str, Any]:
     }
 
     data = {
-        "run_id": run_id,
+        "run_id": run_id or "--",
+        "run_status": run_status if run_id else "--",
+        "heartbeat": renders.format_presentation_timestamp(
+            snapshot.get("last_heartbeat")
+        ) if snapshot.get("last_heartbeat") else "--",
+        "elapsed": renders.format_elapsed_time(
+            snapshot.get("started_at"), snapshot.get("ended_at")
+        ) if snapshot.get("started_at") else "--",
         "stage_statuses": stage_statuses,
-        "downloaded": downloaded,
-        "published": published,
-        "pending": max(0, downloaded - published),
+        "downloaded": downloaded if run_id else "--",
+        "published": published if published_match else "--",
+        "pending": max(0, downloaded - published) if published_match else "--",
         "publish_percent": min(100, published / max(1, downloaded) * 100),
-        "batches": len(re.findall(r"KAFKA \| lote=", kafka_log)),
+        "batches": (
+            len(re.findall(r"KAFKA \| lote=", kafka_log))
+            if kafka_log
+            else "--"
+        ),
         "partitions": [
             {"name": f"Partition {partition}", "events": count}
             for partition, count in partition_counts.items()
         ],
         "market_time": renders.format_presentation_timestamp(
             snapshot.get("market_timestamp")
+        ) if snapshot.get("market_timestamp") else "--",
+        "processed": int(processed_values[-1]) if processed_values else "--",
+        "hdfs_batches": hadoop_batches if hadoop_log else "--",
+        "parquet_batches": parquet_batches if hadoop_log else "--",
+        "airflow_tasks": airflow_finished if airflow_log else "--",
+        "postgres_connection": (
+            "Observada"
+            if counters["events"] > 0 or counters["updates"] > 0
+            else "--"
         ),
-        "processed": _last_int(spark_log, r"LOAD \|.*?registros=(\d+)"),
-        "hdfs_batches": hadoop_batches,
-        "parquet_batches": parquet_batches,
-        "airflow_tasks": airflow_finished,
-        "analyzed": _last_int(pandas_log, r"registros_nuevos=(\d+)"),
-        "symbols": len(analysis.get("metrics", [])),
-        "correlations": len(analysis.get("answers", [])),
+        "postgres_tables": (
+            "market_metrics, market_answers"
+            if counters["events"] > 0 or counters["updates"] > 0
+            else "--"
+        ),
+        "postgres_operations": (
+            f"{counters['events']} / {counters['updates']}"
+            if postgres_started
+            else "--"
+        ),
+        "postgres_records": (
+            counters["total"] if postgres_started else "--"
+        ),
+        "analyzed": int(analyzed_values[-1]) if analyzed_values else "--",
+        "symbols": (
+            len(analysis.get("metrics", [])) if analysis is not None else "--"
+        ),
+        "correlations": (
+            len(analysis.get("answers", [])) if analysis is not None else "--"
+        ),
         "postgres": counters,
         "workers": workers,
-        "worker_count": len(cluster["workers"]),
-        "executor_count": len(cluster["executors"]),
-        "task_count": len(cluster["tasks"]),
-        "stages": "\n".join(cluster["stages"]) or "No observado",
-        "microbatch": max(0, len(re.findall(r"LOAD \|", spark_log)) - 1),
+        "worker_count": (
+            len(cluster["workers"]) if cluster["workers"] else "--"
+        ),
+        "executor_count": (
+            len(cluster["executors"]) if cluster["executors"] else "--"
+        ),
+        "task_count": len(cluster["tasks"]) if cluster["tasks"] else "--",
+        "stages": "\n".join(cluster["stages"]) or "--",
+        "microbatch": (
+            max(0, len(re.findall(r"LOAD \|", spark_log)) - 1)
+            if re.search(r"LOAD \|", spark_log)
+            else "--"
+        ),
+        "stream_state": "Activo" if spark_active else "--",
+        "spark_work": "ETL + EDA",
+        "spark_nodes": "Driver / Workers",
     }
     st.session_state.arq_snapshot_data = data
     return data

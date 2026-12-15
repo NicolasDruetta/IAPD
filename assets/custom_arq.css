@@ -9,13 +9,21 @@
 
 #arq {
     width: 100%;
+    min-width: 0;
     max-width: none;
     margin: 0;
-    color: var(--text-color);
+    overflow-x: hidden;
+    color: #263243;
     font-family: Arial, sans-serif;
 }
 
+#arq,
+#arq * {
+    box-sizing: border-box;
+}
+
 #arq .arq-scroll-top {
+    display: none;
     height: 14px;
     margin: 0 0 0.3rem;
     overflow-x: auto;
@@ -29,25 +37,177 @@
 }
 
 #arq .arq-flow {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.65rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
     width: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-y: visible;
     padding: 0.25rem 0.25rem 0.85rem;
-    scroll-snap-type: x proximity;
 }
 
-#arq .arq-flow > .arq-card {
+#arq .arq-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.7rem;
+}
+
+@media (min-width: 769px) and (max-width: 1200px) {
+    #arq .arq-row {
+        gap: 0.35rem;
+    }
+}
+
+#arq .arq-row .arq-card {
     box-sizing: border-box;
-    flex: 0 0 280px;
+    position: relative;
+    min-width: 0;
+    width: 100%;
     max-width: none;
-    scroll-snap-align: start;
 }
 
-#arq .arq-flow > .arq-card.arq-spark {
-    flex-basis: min(680px, 65vw);
+#arq .arq-row .arq-card:not(:last-child)::after {
+    content: "\2192";
+    position: absolute;
+    z-index: 1;
+    top: 0.85rem;
+    right: -0.72rem;
+    color: #64748b;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+
+#arq .arq-spark-summary {
+    align-self: stretch;
+}
+
+#arq .arq-spark-connector,
+#arq .arq-detail-link {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    column-gap: 0.35rem;
+    height: 3rem;
+    margin-block: -1.5rem;
+}
+
+#arq .arq-spark-connector .arq-connector-start,
+#arq .arq-spark-connector .arq-connector-end,
+#arq .arq-detail-link .arq-connector-start,
+#arq .arq-detail-link .arq-connector-end {
+    align-self: stretch;
+    justify-self: start;
+    border-left: 1px dashed #64748b;
+}
+
+#arq .arq-spark-connector .arq-connector-start {
+    grid-column: 12;
+    grid-row: 1;
+}
+
+#arq .arq-spark-connector .arq-connector-horizontal {
+    grid-column: 7 / 12;
+    grid-row: 1;
+    align-self: stretch;
+    border-bottom: 1px dashed #64748b;
+}
+
+#arq .arq-spark-connector .arq-connector-end {
+    grid-column: 7;
+    grid-row: 2;
+}
+
+#arq .arq-detail-link .arq-connector-start {
+    grid-column: 7;
+    grid-row: 1;
+}
+
+#arq .arq-detail-link .arq-connector-horizontal {
+    grid-column: 2 / 7;
+    grid-row: 1;
+    align-self: stretch;
+    border-bottom: 1px solid #64748b;
+}
+
+#arq .arq-detail-link .arq-connector-end {
+    grid-column: 2;
+    grid-row: 2;
+    border-left-style: solid;
+}
+
+#arq .arq-spark-detail {
+    position: relative;
+    width: 80%;
+    justify-self: center;
+    box-sizing: border-box;
+    padding: 0.65rem;
+    border: 1px solid #477bb1;
+    border-radius: 5px;
+    background: #f3f7fb;
+}
+
+#arq .arq-spark-detail h3 {
+    margin: 0 0 0.3rem;
+    text-align: center;
+}
+
+#arq .arq-spark-microbatch {
+    margin: 0 auto 0.35rem;
+    padding: 0.35rem;
+    border: 1px solid #477bb1;
+    border-radius: 5px;
+    text-align: center;
+}
+
+#arq .arq-spark-partitions {
+    max-width: 420px;
+    margin: 0.4rem auto 0;
+}
+
+#arq .arq-spark-partitions span {
+    display: block;
+    margin-top: 0.2rem;
+}
+
+#arq .arq-stage-diagram {
+    margin-top: 0.55rem;
+    padding: 0.45rem;
+    border: 1px solid #94a3b8;
+    border-radius: 5px;
+    text-align: center;
+}
+
+#arq .arq-stage-diagram > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-around;
+    gap: 0.25rem;
+}
+
+#arq .arq-stage-diagram .arq-log {
+    display: block;
+}
+
+#arq .arq-manager > p,
+#arq .arq-spark-detail > p {
+    padding: 0.25rem;
+    border: 1px solid #94a3b8;
+    border-radius: 3px;
+    background: #fff;
+}
+
+#arq .arq-stage-diagram > div span,
+#arq .arq-stage-diagram strong {
+    padding: 0.25rem;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+}
+
+#arq .arq-stage-down {
+    display: block;
+    margin: 0.2rem 0;
 }
 
 #arq .arq-title {
@@ -128,52 +288,76 @@
 }
 
 #arq .arq-card {
+    min-width: 0;
     border: 1px solid #64748b;
-    border-radius: 8px;
+    border-radius: 5px;
     padding: 0;
     text-align: center;
-    background: color-mix(
-        in srgb,
-        var(--card-background) 92%,
-        #64748b 8%
-    );
+    background: #f5f6f8;
     margin: 0;
 }
 
+#arq .arq-card.arq-controller,
+#arq .arq-card.arq-streaming,
+#arq .arq-card.arq-parquet,
+#arq .arq-card.arq-streamlit {
+    border-color: #64748b;
+    background: #f5f6f8;
+}
+
+#arq .arq-card.arq-hadoop,
+#arq .arq-card.arq-pandas,
+#arq .arq-card.arq-postgresql {
+    border-color: #477bb1;
+    background: #f3f7fb;
+}
+
+#arq .arq-card.arq-green {
+    color: var(--text-color);
+}
+
 #arq .arq-card-header {
-    padding: 0.65rem 0.75rem 0.55rem;
-    border-bottom: 1px solid color-mix(
-        in srgb,
-        var(--border-color) 80%,
-        #64748b 20%
-    );
+    padding: 0.45rem 0.4rem 0.35rem;
+    border-bottom: 1px solid #64748b;
+}
+
+#arq .arq-card-body > p:not(.arq-subtitle) {
+    padding: 0.2rem;
+    border: 1px solid #64748b;
+    border-radius: 3px;
+    background: #fff;
+}
+
+#arq .arq-card.arq-purple .arq-card-body > p:not(.arq-subtitle) {
+    border-color: #a855f7;
+}
+
+#arq .arq-card.arq-blue .arq-card-body > p:not(.arq-subtitle),
+#arq .arq-card.arq-hadoop .arq-card-body > p:not(.arq-subtitle) {
+    border-color: #477bb1;
 }
 
 #arq .arq-card-body {
-    padding: 0.55rem 0.75rem;
+    padding: 0.35rem 0.4rem;
 }
 
 #arq .arq-card h3 {
-    font-size: 1.15rem;
+    font-size: 0.85rem;
     margin: 0.05rem 0;
 }
 
 #arq .arq-card p {
-    font-size: 0.82rem;
+    font-size: 0.65rem;
     margin: 0.25rem 0;
 }
 
 #arq .arq-subtitle {
-    color: var(--muted-text-color) !important;
+    color: #637083 !important;
 }
 
 #arq .arq-purple {
     border-color: #a855f7;
-    background: color-mix(
-        in srgb,
-        var(--card-background) 91%,
-        #a855f7 9%
-    );
+    background: #f8f2fc;
 }
 
 #arq .arq-green {
@@ -183,10 +367,11 @@
 #arq .arq-stage-status {
     margin: 0.3rem 0 0;
     min-height: 1.15rem;
+    font-size: 0.6rem !important;
 }
 
 #arq .arq-status-running {
-    color: #22a05a !important;
+    color: #25845b !important;
 }
 
 #arq .arq-status-error {
@@ -221,16 +406,12 @@
 }
 
 #arq .arq-blue {
-    border-color: #4c83c3;
+    border-color: #477bb1;
 }
 
 #arq .arq-spark {
-    border-color: #4c83c3;
-    background: color-mix(
-        in srgb,
-        var(--card-background) 97%,
-        #4c83c3 3%
-    );
+    border-color: #477bb1;
+    background: #f3f7fb;
 }
 
 #arq .arq-arrow {
@@ -304,7 +485,15 @@
 }
 
 #arq .arq-grid-3 {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#arq .arq-kafka .arq-grid-3 {
+    grid-template-columns: repeat(auto-fit, minmax(min(4rem, 100%), 1fr));
+}
+
+#arq .arq-kafka .arq-grid-3 > div {
+    padding: 0.25rem;
 }
 
 #arq .arq-grid-8 {
@@ -313,6 +502,8 @@
 
 #arq .arq-grid-3 div,
 #arq .arq-grid-8 div {
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 0.45rem;
     border: 1px solid #a855f7;
     border-radius: 7px;
@@ -331,24 +522,43 @@
 
 #arq .arq-spark-layout {
     display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: 1rem;
-    margin-top: 0.6rem;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.45rem;
+    margin-top: 0.35rem;
 }
 
 #arq .arq-driver,
 #arq .arq-manager,
 #arq .arq-worker {
-    padding: 0.55rem;
+    min-width: 0;
+    padding: 0.4rem;
     border: 1px solid #64748b;
-    border-radius: 8px;
+    border-radius: 5px;
+}
+
+#arq .arq-driver,
+#arq .arq-manager {
+    min-width: 0;
+    padding: 0.4rem;
+    border-radius: 5px;
+}
+
+#arq .arq-workers {
+    display: contents;
+}
+
+#arq .arq-driver h4,
+#arq .arq-manager h4,
+#arq .arq-worker h4 {
+    margin: 0.1rem 0 0.3rem;
 }
 
 #arq .arq-process {
-    margin: 0.35rem 0;
-    padding: 0.4rem;
+    margin: 0.2rem 0;
+    padding: 0.3rem;
     border: 1px solid #64748b;
-    border-radius: 7px;
+    border-radius: 4px;
 }
 
 #arq .arq-process small,
@@ -363,20 +573,13 @@
     align-self: start;
 }
 
-#arq .arq-workers {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 0.6rem;
-    margin-top: 0.7rem;
-}
-
 #arq .arq-worker {
     border-color: #4c83c3;
 }
 
 #arq .arq-thread-pool {
-    margin-top: 0.4rem;
-    padding: 0.45rem;
+    margin-top: 0.25rem;
+    padding: 0.3rem;
     border: 1px solid #a855f7;
     border-radius: 7px;
 }
@@ -384,8 +587,8 @@
 #arq .arq-slots {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-    gap: 0.35rem;
-    margin-top: 0.35rem;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
 }
 
 #arq .arq-slot {
@@ -426,36 +629,123 @@
     overflow-wrap: anywhere;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 768px) {
     #arq .arq-scroll-top {
         display: none;
     }
 
     #arq .arq-flow {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 0.6rem;
-        overflow: visible;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.15rem;
+        width: 100%;
+        max-width: 100%;
+        overflow-x: hidden;
+        overflow-y: visible;
         padding: 0;
     }
 
-    #arq .arq-flow > .arq-card,
-    #arq .arq-flow > .arq-card.arq-spark {
-        flex: 0 0 auto;
+    #arq .arq-row {
+        display: contents;
+    }
+
+    #arq .arq-row .arq-card {
+        grid-column: 1;
         width: 100%;
+        min-width: 0;
+        max-width: 100%;
     }
 
-    #arq .arq-arrow {
+    #arq .arq-flow > *,
+    #arq .arq-flow > .arq-row > *,
+    #arq .arq-spark-detail * {
+        min-width: 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    #arq .arq-row .arq-card:not(:last-child)::after {
+        content: "\2193";
+        top: auto;
+        right: 50%;
+        bottom: -0.9rem;
+        transform: translateX(50%);
+    }
+
+    #arq .arq-row-top .arq-spark-summary::after {
+        display: none;
+    }
+
+    #arq .arq-spark-detail {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        justify-self: stretch;
+        margin: 0;
+    }
+
+    #arq .arq-spark-connector,
+    #arq .arq-detail-link {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 0.9rem;
+        height: 0.9rem;
+        margin: -1.15rem 0;
+    }
+
+    #arq .arq-spark-connector .arq-connector-start,
+    #arq .arq-spark-connector .arq-connector-horizontal,
+    #arq .arq-spark-connector .arq-connector-end,
+    #arq .arq-detail-link .arq-connector-start,
+    #arq .arq-detail-link .arq-connector-horizontal,
+    #arq .arq-detail-link .arq-connector-end {
+        display: none;
+    }
+
+    #arq .arq-spark-connector::after,
+    #arq .arq-detail-link::after {
+        content: "\2193";
+        grid-column: 1;
+        grid-row: 1;
+        justify-self: center;
         align-self: center;
-        flex-basis: auto;
-        height: 1.1rem;
-        margin-top: 0;
-        transform: none;
+        color: #64748b;
+        font-size: 1.1rem;
+        font-weight: 700;
+        line-height: 1;
     }
 
-    #arq .arq-meta,
-    #arq .arq-spark-layout {
+    #arq .arq-meta {
         grid-template-columns: 1fr;
+    }
+
+    #arq .arq-spark-layout {
+        grid-template-columns: minmax(0, 1fr);
+        min-width: 0;
+    }
+
+    #arq .arq-workers {
+        display: contents;
+    }
+
+    #arq .arq-grid-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    #arq .arq-card-body,
+    #arq .arq-manager,
+    #arq .arq-driver,
+    #arq .arq-worker,
+    #arq .arq-thread-pool,
+    #arq .arq-slot,
+    #arq .arq-core,
+    #arq .arq-log {
+        min-width: 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    #arq .arq-log {
+        overflow-x: hidden;
     }
 
     #arq .arq-grid-8 {

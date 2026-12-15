@@ -253,7 +253,7 @@ SAVE_INDICATOR_COMPONENT = st.components.v2.component(
                     "line-height:1;position:relative;top:-3px;left:3px;";
                 saveIndicator.innerHTML =
                     '<span class="save-icon" aria-hidden="true">💾</span>' +
-                    '<span>SAVING</span>';
+                    '<span>SAVING...</span>';
                 heading.appendChild(saveIndicator);
                 indicator = saveIndicator;
             }
