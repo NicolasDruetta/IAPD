@@ -824,7 +824,7 @@
     }
 }
 
-/* Paleta de Arquitectura para el tema claro. */
+/* Paletas de Arquitectura. */
 #arq :is(.arq-controller) {
     --arq-stage-border: #D64B45;
     --arq-stage-background: #FDF6F6;
@@ -945,89 +945,274 @@
     --arq-stage-text: #763449;
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-card,
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail {
+/* Variantes oscuras de cada etapa. */
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-controller) {
+    --arq-stage-border: #C45C55;
+    --arq-stage-background: #241517;
+    --arq-stage-header: #422327;
+    --arq-stage-config: #342023;
+    --arq-stage-inner: #8F4846;
+    --arq-stage-metric: #2B191C;
+    --arq-stage-text: #FFD4D0;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-alpaca) {
+    --arq-stage-border: #C47A41;
+    --arq-stage-background: #261A13;
+    --arq-stage-header: #432B1D;
+    --arq-stage-config: #352317;
+    --arq-stage-inner: #925E38;
+    --arq-stage-metric: #2C1E15;
+    --arq-stage-text: #FFDBBD;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-memory) {
+    --arq-stage-border: #AD912F;
+    --arq-stage-background: #242013;
+    --arq-stage-header: #3E351B;
+    --arq-stage-config: #302A17;
+    --arq-stage-inner: #827039;
+    --arq-stage-metric: #292414;
+    --arq-stage-text: #F6E3A0;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-kafka) {
+    --arq-stage-border: #829736;
+    --arq-stage-background: #1D2313;
+    --arq-stage-header: #303B1E;
+    --arq-stage-config: #252F19;
+    --arq-stage-inner: #617733;
+    --arq-stage-metric: #222A16;
+    --arq-stage-text: #DAEAA9;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-streaming) {
+    --arq-stage-border: #469660;
+    --arq-stage-background: #14251A;
+    --arq-stage-header: #1F3D2A;
+    --arq-stage-config: #193122;
+    --arq-stage-inner: #407B50;
+    --arq-stage-metric: #192C1F;
+    --arq-stage-text: #B9EBC9;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-spark-summary, .arq-spark-detail) {
+    --arq-stage-border: #329D99;
+    --arq-stage-background: #102526;
+    --arq-stage-header: #173E40;
+    --arq-stage-config: #143233;
+    --arq-stage-inner: #307875;
+    --arq-stage-metric: #122C2D;
+    --arq-stage-text: #A9E9E6;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-hadoop) {
+    --arq-stage-border: #438FB2;
+    --arq-stage-background: #14232C;
+    --arq-stage-header: #203B4A;
+    --arq-stage-config: #1A2F3C;
+    --arq-stage-inner: #3B718A;
+    --arq-stage-metric: #182A35;
+    --arq-stage-text: #BCE6FA;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-parquet) {
+    --arq-stage-border: #497EB9;
+    --arq-stage-background: #152033;
+    --arq-stage-header: #203651;
+    --arq-stage-config: #1A2B42;
+    --arq-stage-inner: #3F6390;
+    --arq-stage-metric: #19263A;
+    --arq-stage-text: #C4DFFF;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-airflow) {
+    --arq-stage-border: #6D71BF;
+    --arq-stage-background: #1C1D35;
+    --arq-stage-header: #2D3055;
+    --arq-stage-config: #252744;
+    --arq-stage-inner: #555A93;
+    --arq-stage-metric: #22233D;
+    --arq-stage-text: #D4D5FF;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-pandas) {
+    --arq-stage-border: #9866BC;
+    --arq-stage-background: #24182F;
+    --arq-stage-header: #3B2850;
+    --arq-stage-config: #30203F;
+    --arq-stage-inner: #73508C;
+    --arq-stage-metric: #2A1D37;
+    --arq-stage-text: #E8CEFF;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-postgresql) {
+    --arq-stage-border: #B85A9B;
+    --arq-stage-background: #2A1727;
+    --arq-stage-header: #44253B;
+    --arq-stage-config: #361D30;
+    --arq-stage-inner: #874574;
+    --arq-stage-metric: #301B2C;
+    --arq-stage-text: #F9C8EB;
+}
+
+.stApp:has(.st-key-theme-dark) #arq :is(.arq-streamlit) {
+    --arq-stage-border: #C36B89;
+    --arq-stage-background: #2A1921;
+    --arq-stage-header: #442734;
+    --arq-stage-config: #361F2B;
+    --arq-stage-inner: #915069;
+    --arq-stage-metric: #301D27;
+    --arq-stage-text: #FFD0E0;
+}
+
+#arq {
+    --arq-connection: #64748B;
+    --arq-running: #166534;
+    --arq-error: #9F343B;
+    --arq-stopped: #854D0E;
+}
+
+#arq .arq-spark-detail {
+    --arq-spark-microbatch: #E8F5F5;
+    --arq-spark-partition: #BDE3E2;
+    --arq-spark-node: #EAF6F6;
+    --arq-spark-dag: #DCF0F0;
+    --arq-spark-pool: #D5EDED;
+    --arq-spark-core: #DEF1F1;
+}
+
+.stApp:has(.st-key-theme-dark) #arq {
+    --arq-connection: #94A3B8;
+    --arq-running: #86EFAC;
+    --arq-error: #FDA4AF;
+    --arq-stopped: #FDE68A;
+}
+
+.stApp:has(.st-key-theme-dark) #arq .arq-spark-detail {
+    --arq-spark-microbatch: #163637;
+    --arq-spark-partition: #205052;
+    --arq-spark-node: #163032;
+    --arq-spark-dag: #193B3D;
+    --arq-spark-pool: #1B4143;
+    --arq-spark-core: #19383A;
+}
+
+.stApp #arq .arq-card,
+.stApp #arq .arq-spark-detail {
     border-color: var(--arq-stage-border);
     background: var(--arq-stage-background);
     color: var(--arq-stage-text) !important;
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-card-header {
+.stApp #arq .arq-card-header {
     border-bottom-color: var(--arq-stage-inner);
     background: var(--arq-stage-header);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-card-header .arq-subtitle {
+.stApp #arq .arq-card-header .arq-subtitle {
     color: var(--arq-stage-text) !important;
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-card .arq-card-config,
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-card-config {
+.stApp #arq .arq-card .arq-card-config,
+.stApp #arq .arq-spark-detail .arq-card-config {
     border-color: var(--arq-stage-inner);
     background: var(--arq-stage-config);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-card .arq-card-body > p:not(.arq-subtitle),
-.stApp:has(.st-key-theme-light) #arq .arq-card .arq-grid-3 > div,
-.stApp:has(.st-key-theme-light) #arq .arq-card .arq-grid-8 > div {
+.stApp #arq .arq-card .arq-card-body > p:not(.arq-subtitle),
+.stApp #arq .arq-card .arq-grid-3 > div,
+.stApp #arq .arq-card .arq-grid-8 > div {
     border-color: var(--arq-stage-inner);
     background: var(--arq-stage-metric);
     color: var(--arq-stage-text);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail h3 {
+.stApp #arq .arq-spark-detail h3 {
     background: var(--arq-stage-header);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-spark-microbatch, .arq-driver, .arq-manager, .arq-worker, .arq-process, .arq-component-config, .arq-stage-diagram, .arq-thread-pool, .arq-slot, .arq-core, .arq-spark-partitions > div, .arq-slot span, .arq-manager > p, .arq-stage-diagram > div span, .arq-stage-diagram strong),
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail > p {
+.stApp #arq .arq-spark-detail :is(.arq-spark-microbatch, .arq-driver, .arq-manager, .arq-worker, .arq-process, .arq-component-config, .arq-stage-diagram, .arq-thread-pool, .arq-slot, .arq-core, .arq-spark-partitions > div, .arq-slot span, .arq-manager > p, .arq-stage-diagram > div span, .arq-stage-diagram strong),
+.stApp #arq .arq-spark-detail > p {
     border-color: var(--arq-stage-border);
     color: var(--arq-stage-text);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-spark-microbatch {
-    background: #E8F5F5;
+.stApp #arq .arq-spark-detail .arq-spark-microbatch {
+    background: var(--arq-spark-microbatch);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-spark-partitions > div {
-    background: #BDE3E2;
+.stApp #arq .arq-spark-detail .arq-spark-partitions > div {
+    background: var(--arq-spark-partition);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-driver, .arq-manager, .arq-worker) {
-    background: #EAF6F6;
+.stApp #arq .arq-spark-detail :is(.arq-driver, .arq-manager, .arq-worker) {
+    background: var(--arq-spark-node);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-process, .arq-manager > p, .arq-stage-diagram > div span, .arq-stage-diagram strong, .arq-log),
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail > p {
+.stApp #arq .arq-spark-detail :is(.arq-process, .arq-manager > p, .arq-stage-diagram > div span, .arq-stage-diagram strong, .arq-log),
+.stApp #arq .arq-spark-detail > p {
     background: var(--arq-stage-metric);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-stage-diagram {
-    background: #DCF0F0;
+.stApp #arq .arq-spark-detail .arq-stage-diagram {
+    background: var(--arq-spark-dag);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-component-config, .arq-thread-pool) {
-    background: #D5EDED;
+.stApp #arq .arq-spark-detail :is(.arq-component-config, .arq-thread-pool) {
+    background: var(--arq-spark-pool);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-slot,
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-slot span {
+.stApp #arq .arq-spark-detail .arq-slot,
+.stApp #arq .arq-spark-detail .arq-slot span {
     background: var(--arq-stage-background);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail .arq-core {
-    background: #DEF1F1;
+.stApp #arq .arq-spark-detail .arq-core {
+    background: var(--arq-spark-core);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-process small, .arq-slot small, .arq-core small, .arq-log) {
+.stApp #arq .arq-spark-detail :is(.arq-process small, .arq-slot small, .arq-core small, .arq-log) {
     color: var(--arq-stage-text);
 }
 
-.stApp:has(.st-key-theme-light) #arq :is(.arq-card, .arq-spark-detail) :is(h3, h4, p, b, strong, span, small) {
+.stApp #arq :is(.arq-card, .arq-spark-detail) :is(h3, h4, p, b, strong, span, small) {
     color: var(--arq-stage-text);
 }
 
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail :is(.arq-process, .arq-log),
-.stApp:has(.st-key-theme-light) #arq .arq-spark-detail > p {
+.stApp #arq .arq-spark-detail :is(.arq-process, .arq-log),
+.stApp #arq .arq-spark-detail > p {
     border-color: var(--arq-stage-inner);
+}
+
+#arq :is(.arq-running, .arq-success, .arq-status-running) {
+    color: var(--arq-running) !important;
+}
+
+#arq :is(.arq-error, .arq-status-error) {
+    color: var(--arq-error) !important;
+}
+
+#arq .arq-stopped {
+    color: var(--arq-stopped) !important;
+}
+
+#arq .arq-status-running::before {
+    border-color: color-mix(in srgb, var(--arq-running) 30%, transparent);
+    border-top-color: var(--arq-running);
+}
+
+.stApp #arq .arq-row .arq-card:not(:last-child)::after,
+.stApp #arq .arq-spark-connector::after,
+.stApp #arq .arq-detail-link::after,
+.stApp #arq .arq-arrow {
+    color: var(--arq-connection);
+}
+
+.stApp #arq :is(.arq-connector-start, .arq-connector-end) {
+    border-left-color: var(--arq-connection);
+}
+
+.stApp #arq .arq-connector-horizontal {
+    border-bottom-color: var(--arq-connection);
 }
