@@ -53,13 +53,22 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Controller (Python)
                     </h3>
+                    <p class="arq-subtitle">
+                        Coordina la ejecución
+                    </p>
                     <p class="arq-stage-status" data-stage-status="controller">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Coordina la ejecución
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Controllers <b>1 por RUN</b></span>
+                            <span>Supervisores <b>1 por RUN</b></span>
+                            <span>Threads <b>1 supervisor; otros --</b></span>
+                            <span>Supervisión <b>1 s</b></span>
+                        </div>
+                    </div>
                     <p>
                         RUN ID:
                         <span data-field="run_id">
@@ -91,13 +100,22 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Alpaca API
                     </h3>
+                    <p class="arq-subtitle">
+                        Descarga histórica
+                    </p>
                     <p class="arq-stage-status arq-download-status" data-stage-status="alpaca">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Descarga histórica
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Workers HTTP <b>6</b></span>
+                            <span>Threads <b>1 descarga + hasta 6 HTTP</b></span>
+                            <span>Ventana <b>1 min</b></span>
+                            <span>Lote descargado <b>Variable; sin máximo explícito</b></span>
+                        </div>
+                    </div>
                     <p>
                         Cliente HTTP:
                         <span data-field="http_client">
@@ -135,13 +153,23 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Memoria
                     </h3>
+                    <p class="arq-subtitle">
+                        Buffer temporal
+                    </p>
                     <p class="arq-stage-status" data-stage-status="memory">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Buffer temporal
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Colas <b>2</b></span>
+                            <span>Cola de lotes <b>4 lotes</b></span>
+                            <span>Cola de resultados <b>1 elemento</b></span>
+                            <span>Lotes y eventos <b>Tamaño variable</b></span>
+                            <span>Almacenamiento temporal <b>--</b></span>
+                        </div>
+                    </div>
                     <p>
                         Cola de lotes:
                         <span data-field="batch_queue">
@@ -167,13 +195,25 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Kafka
                     </h3>
+                    <p class="arq-subtitle">
+                        Publicación de eventos
+                    </p>
                     <p class="arq-stage-status" data-stage-status="kafka">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Publicación de eventos
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Brokers <b>1</b></span>
+                            <span>Producers <b>1</b></span>
+                            <span>Topics / particiones <b>1 (iapd-market-events) / 3</b></span>
+                            <span>Replicación <b>1</b></span>
+                            <span>Lote publicado <b>Variable; por segundo bursátil</b></span>
+                            <span>Memoria del broker <b>768 MiB</b></span>
+                            <span>Buffer del producer <b>--</b></span>
+                        </div>
+                    </div>
                     <p>
                         Producer:
                         <span data-field="producer">
@@ -207,13 +247,21 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Streaming
                     </h3>
+                    <p class="arq-subtitle">
+                        Reproducción cronológica
+                    </p>
                     <p class="arq-stage-status" data-stage-status="streaming">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Reproducción cronológica
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Consumidores / queries <b>1 por RUN</b></span>
+                            <span>Trigger <b>--</b></span>
+                            <span>Máximo por microbatch <b>--</b></span>
+                        </div>
+                    </div>
                     <p>
                         Flujo de eventos:
                         <span data-field="stream_state">
@@ -239,13 +287,25 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Spark
                     </h3>
+                    <p class="arq-subtitle">
+                        Procesamiento distribuido
+                    </p>
                     <p class="arq-stage-status" data-stage-status="spark">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Procesamiento distribuido
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Driver / Master / Workers <b>1 / 1 / 2</b></span>
+                            <span>Executors <b>Hasta 2 configurados</b></span>
+                            <span>Cores por Worker / Executor <b>1 / 1</b></span>
+                            <span>Tasks simultáneas máximas <b>2</b></span>
+                            <span>Particiones Kafka / Shuffle <b>3 / 2</b></span>
+                            <span>Memoria Driver / Executor <b>1 GiB / 512 MiB</b></span>
+                            <span>Microbatch <b>Variable; sin máximo explícito</b></span>
+                        </div>
+                    </div>
                     <p>
                         Microbatch:
                         <span data-field="microbatch">
@@ -276,6 +336,15 @@ ARQ_COMPONENT = st.components.v2.component(
             <h3>
                 Spark — estructura interna
             </h3>
+            <div class="arq-card-config arq-spark-config">
+                <strong>Configuración</strong>
+                <div class="arq-config-grid">
+                    <span>Capacidad: Workers <b>2 × 1 core</b></span>
+                    <span>Capacidad: Executors <b>Hasta 2 × 1 core</b></span>
+                    <span>Tasks simultáneas máximas <b>2</b></span>
+                    <span>Actividad efectiva <b>Se muestra en las métricas</b></span>
+                </div>
+            </div>
             <div class="arq-spark-microbatch">
                 <b>
                     Microbatch
@@ -301,6 +370,9 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h4>
                         Driver
                     </h4>
+                    <div class="arq-component-config">
+                        Driver <b>1</b> · Memoria <b>1 GiB</b> · Thread Pool <b>--</b>
+                    </div>
                     <div class="arq-process">
                         <b>
                             SparkSession
@@ -354,6 +426,9 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h4>
                         Cluster Manager
                     </h4>
+                    <div class="arq-component-config">
+                        Master <b>1</b> · Shuffle partitions <b>2</b>
+                    </div>
                     <b>
                         Spark Master
                     </b>
@@ -415,13 +490,22 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Hadoop HDFS
                     </h3>
+                    <p class="arq-subtitle">
+                        Almacenamiento distribuido
+                    </p>
                     <p class="arq-stage-status" data-stage-status="hadoop">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Almacenamiento distribuido
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>NameNodes <b>1</b></span>
+                            <span>DataNodes <b>1</b></span>
+                            <span>Replicación <b>1</b></span>
+                            <span>Tamaño de bloque <b>--</b></span>
+                        </div>
+                    </div>
                     <p>
                         NameNode:
                         <span data-field="namenode">
@@ -453,13 +537,22 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Parquet
                     </h3>
+                    <p class="arq-subtitle">
+                        Formato columnar
+                    </p>
                     <p class="arq-stage-status" data-stage-status="parquet">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Formato columnar
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Formato <b>Parquet</b></span>
+                            <span>Compresión <b>--</b></span>
+                            <span>Particionamiento <b>Por RUN y batch_id en la ruta HDFS</b></span>
+                            <span>Archivos por microbatch <b>Variable</b></span>
+                        </div>
+                    </div>
                     <p>
                         Archivos por microbatch:
                         <span data-field="parquet_per_batch">
@@ -491,13 +584,25 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Airflow
                     </h3>
+                    <p class="arq-subtitle">
+                        Orquestación de tareas
+                    </p>
                     <p class="arq-stage-status" data-stage-status="airflow">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Orquestación de tareas
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Schedulers <b>1</b></span>
+                            <span>Executor <b>LocalExecutor</b></span>
+                            <span>DAGs / tareas por DAG <b>1 / 3</b></span>
+                            <span>Parallelism <b>1</b></span>
+                            <span>Max Active Runs <b>1</b></span>
+                            <span>Max Active Tasks Per DAG <b>1</b></span>
+                            <span>Reintentos <b>2</b></span>
+                        </div>
+                    </div>
                     <p>
                         Scheduler:
                         <span data-field="airflow_scheduler">
@@ -535,13 +640,22 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Pandas
                     </h3>
+                    <p class="arq-subtitle">
+                        Análisis de datos
+                    </p>
                     <p class="arq-stage-status" data-stage-status="pandas">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Análisis de datos
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Análisis simultáneos <b>Hasta 1 por DAG</b></span>
+                            <span>Lotes por tarea <b>1</b></span>
+                            <span>Métricas por símbolo <b>6</b></span>
+                            <span>Análisis de correlación <b>2</b></span>
+                        </div>
+                    </div>
                     <p>
                         Lectura de Parquet:
                         <span data-field="pandas_parquet">
@@ -579,13 +693,21 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         PostgreSQL
                     </h3>
+                    <p class="arq-subtitle">
+                        Persistencia de resultados
+                    </p>
                     <p class="arq-stage-status" data-stage-status="postgresql">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Persistencia de resultados
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Servidores <b>1</b></span>
+                            <span>Tablas <b>2</b></span>
+                            <span>Persistencias simultáneas <b>Hasta 1 por DAG</b></span>
+                        </div>
+                    </div>
                     <p>
                         Conexión:
                         <span data-field="postgres_connection">
@@ -617,13 +739,25 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h3>
                         Streamlit
                     </h3>
+                    <p class="arq-subtitle">
+                        Visualización
+                    </p>
                     <p class="arq-stage-status" data-stage-status="streamlit">
                     </p>
                 </div>
                 <div class="arq-card-body">
-                    <p class="arq-subtitle">
-                        Visualización
-                    </p>
+                    <div class="arq-card-config">
+                        <strong>Configuración</strong>
+                        <div class="arq-config-grid">
+                            <span>Instancias <b>1</b></span>
+                            <span>Consolas <b>8</b></span>
+                            <span>Gráficos <b>2</b></span>
+                            <span>Docker Stats <b>1 s durante RUN</b></span>
+                            <span>Arquitectura <b>3 s durante RUN</b></span>
+                            <span>Consola Controller <b>1 s durante RUN</b></span>
+                            <span>Otras consolas / gráficos <b>3 s durante RUN</b></span>
+                        </div>
+                    </div>
                     <p>
                         Consolas:
                         <span data-field="streamlit_consoles">
@@ -657,9 +791,11 @@ ARQ_COMPONENT = st.components.v2.component(
     <div class="arq-worker">
         <h4 class="worker-name">--</h4>
         <p class="arq-subtitle">Nodo de procesamiento</p>
+        <div class="arq-component-config">Worker cores <b>1</b> · Memoria <b>768 MiB</b></div>
         <div class="arq-thread-pool">
             <b>Executor</b>
             <span class="executor-name">--</span>
+            <div class="arq-component-config">Cores <b>1</b> · Memoria <b>512 MiB</b> · Tasks simultáneas <b>1 por Executor</b></div>
             <strong>Thread Pool</strong>
             <div class="arq-slots">
                 <div class="arq-slot">

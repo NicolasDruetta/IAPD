@@ -58,6 +58,10 @@
     #arq .arq-row {
         gap: 0.35rem;
     }
+
+    #arq .arq-card-config .arq-config-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 #arq .arq-row .arq-card {
@@ -341,6 +345,67 @@
     padding: 0.35rem 0.4rem;
 }
 
+#arq .arq-card-config {
+    margin: 0.05rem 0 0.35rem;
+    padding: 0.3rem;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    background: color-mix(in srgb, currentColor 6%, #fff);
+    color: inherit;
+    font-size: 0.64rem;
+    line-height: 1.3;
+    text-align: left;
+}
+
+#arq .arq-card.arq-purple .arq-card-config {
+    border-color: #a855f7;
+}
+
+#arq .arq-card.arq-blue .arq-card-config,
+#arq .arq-card.arq-hadoop .arq-card-config,
+#arq .arq-card.arq-spark .arq-card-config {
+    border-color: #477bb1;
+}
+
+#arq .arq-card-config > strong {
+    display: block;
+    margin-bottom: 0.2rem;
+}
+
+#arq .arq-config-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.15rem 0.4rem;
+}
+
+#arq .arq-config-grid > span {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+#arq .arq-config-grid b {
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+#arq .arq-component-config {
+    margin: 0.2rem 0;
+    padding: 0.25rem;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    background: color-mix(in srgb, currentColor 5%, #fff);
+    font-size: 0.62rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+#arq .arq-spark-config .arq-config-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 #arq .arq-card h3 {
     font-size: 0.85rem;
     margin: 0.05rem 0;
@@ -349,6 +414,11 @@
 #arq .arq-card p {
     font-size: 0.65rem;
     margin: 0.25rem 0;
+}
+
+#arq .arq-card-header .arq-subtitle {
+    margin: 0.1rem 0 0.15rem;
+    font-size: 0.62rem;
 }
 
 #arq .arq-subtitle {
@@ -629,7 +699,7 @@
     overflow-wrap: anywhere;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 991px) {
     #arq .arq-scroll-top {
         display: none;
     }
@@ -729,6 +799,11 @@
 
     #arq .arq-grid-3 {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    #arq .arq-config-grid,
+    #arq .arq-spark-config .arq-config-grid {
+        grid-template-columns: minmax(0, 1fr);
     }
 
     #arq .arq-card-body,
