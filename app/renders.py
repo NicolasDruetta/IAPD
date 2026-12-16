@@ -514,6 +514,7 @@ def _update_periodic_refresh_state() -> bool:
         or st.session_state.get("stop_pending")
     )
     st.session_state["run_periodic_refresh_active"] = refresh_active
+    _finalize_run_display(snapshot, refresh_active)
     return refresh_active
 
 def is_run_periodic_refresh_active() -> bool:
@@ -521,21 +522,42 @@ def is_run_periodic_refresh_active() -> bool:
 
     controller_module = load_page_module("01_python_controller")
     snapshot = controller_module.get_run_snapshot()
-    return bool(
+    refresh_active = bool(
         snapshot.get("is_active")
         or st.session_state.get("start_pending")
         or st.session_state.get("stop_pending")
     )
+    _finalize_run_display(snapshot, refresh_active)
+    return refresh_active
+
+def _finalize_run_display(snapshot: dict[str, Any], refresh_active: bool) -> None:
+    """Leo los cambios pendientes antes de conservar la vista final del RUN."""
+
+    if refresh_active:
+        st.session_state.pop("display_finalized_run_id", None)
+        return
+    run_id = snapshot.get("run_id")
+    if not isinstance(run_id, str) or st.session_state.get("display_finalized_run_id") == run_id:
+        return
+    _, _, *paths, _ = _get_consoles_context()
+    console_names = ("controller", "alpaca", "kafka", "spark", "hadoop", "airflow", "pandas", "postgresql")
+    for name, path in zip(console_names, paths):
+        console_id = "execution-log-console" if name == "controller" else f"{name}-log-console"
+        state = st.session_state.get("console_states", {}).get(console_id)
+        if state is not None and state.get("run_key") == run_id:
+            get_console_buffer_view(run_id, name, path, state, False, final_update=True)
+    st.session_state.analysis_data = database.get_market_analysis(run_id)
+    st.session_state.pop("arq_snapshot_data", None)
+    st.session_state["display_finalized_run_id"] = run_id
 
 def _scheduled_fragment(
     function: Any,
     run_every: str,
-    stop_when_inactive: bool = False,
 ) -> Any:
     """Ejecuto los fragmentos a su frecuencia original solo durante un RUN."""
 
     def render_scheduled() -> None:
-        if stop_when_inactive and not is_run_periodic_refresh_active():
+        if not is_run_periodic_refresh_active():
             st.rerun(scope="app")
         function()
 
@@ -1684,6 +1706,7 @@ def get_console_buffer_view(
     console_state: dict[str, Any],
     clear_consoles: bool,
     read_updates: bool = True,
+    final_update: bool = False,
 ) -> tuple[list[str], int, int, bool, bool]:
     """Mantengo hasta 200 líneas visibles y leo solo lo nuevo del TXT."""
 
@@ -1700,7 +1723,7 @@ def get_console_buffer_view(
             "updates": 0,
         }
         return [], 0, 0, True, False
-    if not read_updates and "buffer" in console_state:
+    if not read_updates and not final_update and "buffer" in console_state:
         return console_state["buffer"], 0, console_state["line_number"], True, False
     new_lines: list[str] = []
     counters_initialized = (
@@ -1731,7 +1754,7 @@ def get_console_buffer_view(
             counters_initialized = False
             previous_position = 0
         try:
-            backlog_limited = (
+            backlog_limited = not final_update and (
                 console_path.stat().st_size - previous_position
                 > functions.MAX_CONSOLE_UPDATE_BYTES
             )
@@ -1740,7 +1763,7 @@ def get_console_buffer_view(
         new_lines, file_size = functions.read_console_buffer(
             console_path,
             previous_position,
-            byte_limit=functions.MAX_CONSOLE_UPDATE_BYTES,
+            byte_limit=None if final_update else functions.MAX_CONSOLE_UPDATE_BYTES,
         )
         functions.append_console_buffer(
             console_state["buffer"],
@@ -2245,7 +2268,7 @@ def _refresh_heartbeat_display(
 
 render_heartbeat = _scheduled_fragment(render_heartbeat, "3s")
 render_config = _scheduled_fragment(render_config, "3s")
-render_controller_console = _scheduled_fragment(render_controller_console, "1s", stop_when_inactive=True) # Especial: 1s.
+render_controller_console = _scheduled_fragment(render_controller_console, "1s") # Especial: 1s.
 render_alpaca_console = _scheduled_fragment(render_alpaca_console, "3s")
 render_kafka_console = _scheduled_fragment(render_kafka_console, "3s")
 render_spark_console = _scheduled_fragment(render_spark_console, "3s")
