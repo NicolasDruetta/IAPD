@@ -69,13 +69,18 @@ def analyze(
                 if not status or status.get("type") != "DIRECTORY":
                     return None
                 entries = hdfs.list(path)
-                parquet_name = next(name for name in entries if name.endswith(".parquet"))
-                parquet_path = f"{path}/{parquet_name}"
-                with hdfs.read(parquet_path) as stream:
-                    frame = pd.read_parquet(BytesIO(stream.read()))
-                functions.append_console_log(
-                    run_id, "pandas", f"PARQUET | lectura HDFS confirmada | ruta={parquet_path}"
-                )
+                parquet_names = sorted(name for name in entries if name.endswith(".parquet"))
+                if not parquet_names:
+                    raise ValueError(f"El microbatch {current_batch} no contiene archivos Parquet.")
+                frames = []
+                for parquet_name in parquet_names:
+                    parquet_path = f"{path}/{parquet_name}"
+                    with hdfs.read(parquet_path) as stream:
+                        frames.append(pd.read_parquet(BytesIO(stream.read())))
+                    functions.append_console_log(
+                        run_id, "pandas", f"PARQUET | lectura HDFS confirmada | ruta={parquet_path}"
+                    )
+                frame = pd.concat(frames, ignore_index=True)
                 _update_analysis_state(state, frame)
             metrics_frame = _build_metrics_frame(state)
             if metrics_frame.empty:

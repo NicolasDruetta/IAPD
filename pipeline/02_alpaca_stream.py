@@ -682,7 +682,16 @@ class AlpacaStreamingService:
                 f"DATA | finalizado: {status} | causa={end_reason}"
             )
         if self._release_callback is not None:
-            self._release_callback(self)
+            try:
+                self._release_callback(self)
+            except Exception as release_error:
+                if status != "Completado":
+                    raise
+                status = "Error"
+                end_reason = "error_pipeline"
+                with self._lock:
+                    self._end_reason = end_reason
+                    self._error = str(release_error)
         else:
             self._join_threads()
         with self._lock:

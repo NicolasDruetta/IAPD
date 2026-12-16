@@ -17,7 +17,7 @@ AIRFLOW_PASSWORD = os.getenv("AIRFLOW_PASSWORD", "airflow")
 CANCEL_TIMEOUT_SECONDS = 10
 DAG_ID = "iapd_post_storage"
 _DAG_RUN_LOCK = threading.RLock()
-_CANCELLING_RUNS: set[str] = set()
+_CANCELLING_RUNS: set[str | None] = set()
 
 def _get_token(timeout: float = 15) -> str:
     """Obtengo el token JWT real del API de Airflow 3."""
@@ -65,7 +65,7 @@ def trigger_batch(run_id: str, batch_id: int) -> bool:
     )
     try:
         with _DAG_RUN_LOCK:
-            if run_id in _CANCELLING_RUNS:
+            if None in _CANCELLING_RUNS or run_id in _CANCELLING_RUNS:
                 raise RuntimeError(
                     f"El RUN {run_id} ya está en proceso de cancelación."
                 )
@@ -131,17 +131,23 @@ def trigger_batch(run_id: str, batch_id: int) -> bool:
     )
     return True
 
-def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
+def cancel_run(
+    run_id: str | None, cancel_pending: bool = True, expected_batches: set[int] | None = None
+) -> None:
     """Cancelo un RUN detenido o espero que complete si finalizó normalmente."""
 
+    if run_id is None:
+        with _DAG_RUN_LOCK:
+            _CANCELLING_RUNS.add(None)
     deadline = (
         time.monotonic() + CANCEL_TIMEOUT_SECONDS
         if cancel_pending
         else None
     )
     if cancel_pending:
-        with _DAG_RUN_LOCK:
-            _CANCELLING_RUNS.add(run_id)
+        if run_id is not None:
+            with _DAG_RUN_LOCK:
+                _CANCELLING_RUNS.add(run_id)
     token_timeout = 2 if cancel_pending else 15
     if deadline is not None:
         remaining = deadline - time.monotonic()
@@ -166,9 +172,13 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
                 f"para cancelar los DAG Runs del RUN {run_id}."
             )
         active_runs = []
+        successful_runs = set()
         offset = 0
         while True:
-            query = urllib.parse.urlencode({"limit": limit, "offset": offset})
+            parameters = {"limit": limit, "offset": offset}
+            if run_id is None:
+                parameters["state"] = ["queued", "running"]
+            query = urllib.parse.urlencode(parameters, doseq=True)
             request = urllib.request.Request(
                 f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns?{query}",
                 headers=headers,
@@ -195,21 +205,63 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
             active_runs.extend(
                 dag_run
                 for dag_run in dag_runs
-                if str(dag_run.get("dag_run_id") or "").startswith(run_id_prefix)
+                if (run_id is None or str(dag_run.get("dag_run_id") or "").startswith(run_id_prefix))
                 and dag_run.get("state") in {"queued", "running"}
             )
+            if expected_batches is not None:
+                successful_runs.update(
+                    str(dag_run.get("dag_run_id"))
+                    for dag_run in dag_runs
+                    if dag_run.get("state") == "success"
+                )
             if len(dag_runs) < limit:
                 break
             offset += len(dag_runs)
 
         if not active_runs:
-            return
+            if run_id is None:
+                query = urllib.parse.urlencode({
+                    "limit": 1,
+                    "state": ["queued", "running", "scheduled", "deferred", "up_for_retry", "up_for_reschedule"],
+                }, doseq=True)
+                request = urllib.request.Request(
+                    f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns/~/taskInstances?{query}",
+                    headers=headers,
+                )
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError("Se agotó el plazo de limpieza de Airflow.")
+                try:
+                    with urllib.request.urlopen(request, timeout=min(2, remaining)) as response:
+                        tasks = json.load(response)["task_instances"]
+                except (OSError, urllib.error.URLError, ValueError, KeyError) as error:
+                    raise RuntimeError(f"No se pudo verificar la limpieza de Airflow: {error}") from error
+                if tasks:
+                    active_runs = [
+                        {"dag_run_id": task["dag_run_id"], "state": "task_only"}
+                        for task in tasks
+                    ]
+            if not active_runs and expected_batches is not None:
+                missing = [
+                    batch for batch in sorted(expected_batches)
+                    if f"iapd_{run_id}_{batch:020d}" not in successful_runs
+                ]
+                if missing:
+                    raise RuntimeError(f"DAG Runs sin éxito para los batches {missing}.")
+            if not active_runs:
+                if run_id is None:
+                    with _DAG_RUN_LOCK:
+                        _CANCELLING_RUNS.discard(None)
+                return
         if not cancel_pending:
             time.sleep(0.5)
             continue
 
         for dag_run in active_runs:
             dag_run_id = str(dag_run["dag_run_id"])
+            if run_id is None and dag_run_id.startswith("iapd_"):
+                with _DAG_RUN_LOCK:
+                    _CANCELLING_RUNS.add(dag_run_id[5:].rsplit("_", 1)[0])
             encoded_run_id = urllib.parse.quote(dag_run_id, safe="")
             task_request = urllib.request.Request(
                 f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns/"
@@ -272,6 +324,8 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
                         f"del DAG Run {dag_run_id}: {error}"
                     ) from error
 
+            if dag_run.get("state") == "task_only":
+                continue
             patch_dag_run = urllib.request.Request(
                 f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns/"
                 f"{encoded_run_id}",
@@ -296,4 +350,5 @@ def cancel_run(run_id: str, cancel_pending: bool = True) -> None:
                     f"No se pudo cancelar el DAG Run {dag_run_id}: {error}"
                 ) from error
 
-        return
+        if run_id is not None:
+            return

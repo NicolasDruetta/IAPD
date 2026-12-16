@@ -27,6 +27,7 @@ _RUN_SEQUENCES: dict[str, int] = {}
 _SPARK_MODULE: Any = None
 _SPARK_PENDING_RUNS: set[str] = set()
 _SPARK_STARTED_RUNS: set[str] = set()
+_SPARK_START_EVENTS: dict[str, threading.Event] = {}
 _STAGE_NOTIFICATIONS: set[tuple[str, str]] = set()
 _STREAMING_MODULE: Any = None
 HEARTBEAT_TIMEOUT_MINUTES = 15
@@ -172,6 +173,7 @@ def _cancel_pipeline(run_id: str, reason: str) -> None:
 def _release_run_resources(
     run_id: str,
     cancel_airflow: bool = True,
+    expected_batches: set[int] | None = None,
 ) -> list[str]:
     """Libero Spark y Kafka del RUN sin reemplazar el resultado original."""
 
@@ -200,9 +202,13 @@ def _release_run_resources(
     airflow_module = sys.modules.get("06_apache_airflow")
     if airflow_module is not None:
         try:
-            airflow_module.cancel_run(run_id, cancel_pending=cancel_airflow)
+            airflow_module.cancel_run(
+                run_id, cancel_pending=cancel_airflow, expected_batches=expected_batches
+            )
         except Exception as error:
             errors.append(f"Airflow: {error}")
+    elif expected_batches:
+        errors.append("Airflow: módulo no configurado para verificar los batches.")
     return errors
 
 def fail_run(run_id: str, error: str, stage: str = "Controller") -> None:
@@ -404,6 +410,7 @@ def _start_pending_spark(run_id: str) -> None:
         if run_id in _SPARK_STARTED_RUNS:
             return
         _SPARK_STARTED_RUNS.add(run_id)
+        started = _SPARK_START_EVENTS.setdefault(run_id, threading.Event())
     try:
         functions.append_console_log(run_id, "controller", "Python | iniciando Spark")
         _SPARK_MODULE.start_streaming(run_id)
@@ -419,6 +426,8 @@ def _start_pending_spark(run_id: str) -> None:
             f"ERROR | inicio Structured Streaming | causa={error}",
         )
         fail_run(run_id, str(error), "Spark")
+    finally:
+        started.set()
 
 def _notify_stage_status(
     run_id: str,
@@ -535,12 +544,32 @@ def release_active_service(service: Any) -> None:
             "controller",
             f"Python | cancelando RUN | motivo={snapshot.get('end_reason') or 'error_pipeline'}",
         )
+    end_reason = str(snapshot.get("end_reason") or "")
+    expected_batches = None
+    drain_error = None
+    if end_reason == "replay_completed":
+        try:
+            published, offsets = _KAFKA_MODULE.get_publication_progress(run_id)
+            if published != snapshot.get("downloaded_event_count"):
+                raise RuntimeError(
+                    f"Alpaca/Kafka no coinciden: descargados={snapshot.get('downloaded_event_count')}, "
+                    f"publicados={published}."
+                )
+            if published:
+                _start_pending_spark(run_id)
+                with _MANAGER_LOCK:
+                    started = _SPARK_START_EVENTS.get(run_id)
+                if started is not None:
+                    started.wait()
+            expected_batches = _SPARK_MODULE.finish_streaming(run_id, published, offsets)
+        except Exception as error:
+            drain_error = error
     release_errors = _release_run_resources(
         run_id,
         cancel_airflow=(
-            str(snapshot.get("end_reason") or "") == "manual_stop"
-            or str(snapshot.get("end_reason") or "").startswith("error_")
+            drain_error is not None or end_reason == "manual_stop" or end_reason.startswith("error_")
         ),
+        expected_batches=expected_batches,
     )
     wait_for_workers = getattr(service, "wait_for_workers", None)
     if callable(wait_for_workers):
@@ -549,7 +578,7 @@ def release_active_service(service: Any) -> None:
             release_errors.append(
                 "Alpaca: hilos pendientes=" + ",".join(pending_workers)
             )
-    if not release_errors:
+    if not release_errors and drain_error is None:
         end_reason = str(snapshot.get("end_reason") or "")
         message = (
             "Python | cancelacion solicitada; finalizando el proceso del RUN"
@@ -564,12 +593,6 @@ def release_active_service(service: Any) -> None:
             "Python | ERROR | etapa=Controller | causa="
             + "; ".join(release_errors),
         )
-        if (
-            str(snapshot.get("end_reason") or "") != "manual_stop"
-            and not str(snapshot.get("end_reason") or "").startswith("error_")
-            and any(error.startswith("Airflow:") for error in release_errors)
-        ):
-            raise RuntimeError("; ".join(release_errors))
     with _MANAGER_LOCK:
         if _ACTIVE_SERVICE is service:
             _ACTIVE_SERVICE = None
@@ -583,6 +606,8 @@ def release_active_service(service: Any) -> None:
         for notification in tuple(_STAGE_NOTIFICATIONS):
             if notification[0] == run_id:
                 _STAGE_NOTIFICATIONS.discard(notification)
+    if end_reason == "replay_completed" and (drain_error or release_errors):
+        raise RuntimeError(str(drain_error) if drain_error else "; ".join(release_errors))
 
 def request_stop_active_run(end_reason: str) -> None:
     """Solicito la detención inmediata del servicio activo."""
@@ -782,33 +807,9 @@ def start_run(
             _ACTIVE_SERVICE = active_service
             return active_service
         airflow_module = sys.modules.get("06_apache_airflow")
-        runs_directory = functions.DATA_DIRECTORY / "runs"
-        if airflow_module is not None and runs_directory.is_dir():
-            for info_path in runs_directory.glob(
-                "*_01_python_controller_info.jsonl"
-            ):
-                previous_run = streaming_module.read_streaming_state(info_path)
-                if previous_run is None:
-                    continue
-                previous_status = previous_run.get("status")
-                previous_end_reason = str(
-                    previous_run.get("end_reason") or ""
-                )
-                completed_run = (
-                    not previous_run.get("is_active")
-                    and previous_status in {
-                        "Completado",
-                        "Detenido",
-                        "Error",
-                        "Incompleto",
-                    }
-                )
-                pending_stop = (
-                    previous_end_reason == "manual_stop"
-                    or previous_end_reason.startswith("error_")
-                )
-                if completed_run or pending_stop:
-                    airflow_module.cancel_run(previous_run["run_id"])
+        if airflow_module is None:
+            raise RuntimeError("Airflow no está configurado para limpiar los DAG Runs.")
+        airflow_module.cancel_run(None)
         functions.ensure_pipeline_directories()
         started_at = streaming_module.get_utc_timestamp()
         run_id = streaming_module.build_run_stem(started_at)

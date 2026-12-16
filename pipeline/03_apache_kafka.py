@@ -261,7 +261,12 @@ def publish_events(
         event.get("event_type") == "QUOTE" for event in events
     )
     with _KAFKA_LOCK:
-        stats = _RUN_STATS.setdefault(run_id, {"batch": 0, "total": 0})
+        stats = _RUN_STATS.setdefault(run_id, {"batch": 0, "total": 0, "end_offsets": {}})
+        for record_metadata in metadata:
+            partition = record_metadata.partition
+            stats["end_offsets"][partition] = max(
+                stats["end_offsets"].get(partition, 0), record_metadata.offset + 1
+            )
         stats["batch"] += 1
         batch = int(stats["batch"])
         stats["total"] += len(events)
@@ -283,6 +288,13 @@ def publish_events(
         )
     if first_publication and first_publication_callback is not None:
         first_publication_callback(run_id)
+
+def get_publication_progress(run_id: str) -> tuple[int, dict[int, int]]:
+    """Devuelvo los offsets exclusivos confirmados por el productor del RUN."""
+
+    with _KAFKA_LOCK:
+        stats = _RUN_STATS.get(run_id, {})
+        return int(stats.get("total", 0)), dict(stats.get("end_offsets", {}))
 
 atexit.register(close_producer)
 

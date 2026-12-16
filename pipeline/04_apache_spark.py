@@ -404,6 +404,8 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
     with _SPARK_LOCK:
         state = _RUN_STATES.get(run_id)
         if state is not None:
+            if state.get("last_batch_id") is not None and batch_id < state["last_batch_id"]:
+                raise RuntimeError(f"El batch {batch_id} es anterior al último confirmado.")
             state["foreach_batch_thread_id"] = threading.get_ident()
     try:
         input_count = input_frame.count()
@@ -426,8 +428,6 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
             "bid_price", "bid_size", "ask_price", "ask_size",
         ]).persist()
         processed_count = processed_frame.count()
-        if not processed_count:
-            return
         trade_count = processed_frame.where(
             col("event_type") == "TRADE"
         ).count()
@@ -435,23 +435,32 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
             col("event_type") == "QUOTE"
         ).count()
         symbol_count = processed_frame.select("symbol").distinct().count()
-        if (
-            _BATCH_WRITTEN_CALLBACK is not None
-            and not _BATCH_WRITTEN_CALLBACK(run_id, batch_id, processed_frame)
+        if processed_count and (
+            _BATCH_WRITTEN_CALLBACK is None
+            or not _BATCH_WRITTEN_CALLBACK(run_id, batch_id, processed_frame)
         ):
             raise _DownstreamStageFailure(
                 f"El Controller rechazó la escritura del batch {batch_id}."
             )
         with _SPARK_LOCK:
             state = _RUN_STATES[run_id]
-            state["input_events"] += input_count
-            state["processed_events"] += processed_count
-            state["processed_events_by_type"]["TRADE"] += trade_count
-            state["processed_events_by_type"]["QUOTE"] += quote_count
-            state["batch_number"] += 1
+            if state.get("last_batch_id") != batch_id:
+                state["input_events"] += input_count
+                state["processed_events"] += processed_count
+                state["invalid_events"] += input_count - valid_count
+                state["duplicate_events"] += valid_count - processed_count
+                state["processed_events_by_type"]["TRADE"] += trade_count
+                state["processed_events_by_type"]["QUOTE"] += quote_count
+                state["batch_number"] += 1
+                state["last_batch_id"] = batch_id
+            if processed_count:
+                state["stored_batches"].add(batch_id)
             state["status"] = "completado"
             state["checkpoint"] = {
                 "input_events": state["input_events"],
+                "invalid_events": state["invalid_events"],
+                "duplicate_events": state["duplicate_events"],
+                "last_batch_id": state["last_batch_id"],
                 "run_id": run_id,
                 "processed_events": state["processed_events"],
                 "batch_number": state["batch_number"],
@@ -468,11 +477,13 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
             info_file.flush()
             os.fsync(info_file.fileno())
         _append_worker_task_logs(run_id, batch_id, _SPARK_SESSION)
-        for message in (
+        messages = [
             f"SPARK DRIVER | TRANSFORM | batch_id={batch_id} | entrada={input_count} | validos={valid_count} | invalidos={input_count - valid_count} | duplicados_eliminados={valid_count - processed_count}",
-            f"SPARK DRIVER | LOAD | batch_id={batch_id} | ruta={HDFS_URI}{HDFS_ROOT}/{run_id}/batch_{batch_id:020d} | registros={processed_count} | estado=completado",
             f"SPARK DRIVER | EDA | batch_id={batch_id} | simbolos={symbol_count} | trades={checkpoint['processed_events_by_type']['TRADE']} | quotes={checkpoint['processed_events_by_type']['QUOTE']}",
-        ):
+        ]
+        if processed_count:
+            messages.insert(1, f"SPARK DRIVER | LOAD | batch_id={batch_id} | ruta={HDFS_URI}{HDFS_ROOT}/{run_id}/batch_{batch_id:020d} | registros={processed_count} | estado=completado")
+        for message in messages:
             functions.append_console_log(run_id, "spark", message)
     except _DownstreamStageFailure:
         raise
@@ -487,7 +498,7 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
                 "spark",
                 f"STOP | batch_id={batch_id} | microbatch interrumpido",
             )
-            return
+            raise
         functions.append_console_log(
             run_id, "spark", f"ERROR | batch_id={batch_id} | procesamiento={error}"
         )
@@ -560,6 +571,10 @@ def start_streaming(run_id: str) -> None:
         _RUN_STATES[run_id] = {
             "batch_number": int(checkpoint.get("batch_number", 0)),
             "checkpoint": checkpoint,
+            "last_batch_id": checkpoint.get("last_batch_id"),
+            "stored_batches": set(),
+            "invalid_events": int(checkpoint.get("invalid_events", 0)),
+            "duplicate_events": int(checkpoint.get("duplicate_events", 0)),
             "input_events": int(
                 checkpoint.get(
                     "input_events",
@@ -606,7 +621,7 @@ def start_streaming(run_id: str) -> None:
             .option("subscribe", KAFKA_TOPIC)
             .option("startingTimestamp", starting_timestamp_milliseconds)
             .option("startingOffsetsByTimestampStrategy", "latest")
-            .option("failOnDataLoss", "false")
+            .option("failOnDataLoss", "true")
             .load()
             .select(from_json(col("value").cast("string"), EVENT_SCHEMA).alias("event"))
             .select("event.*")
@@ -628,6 +643,51 @@ def start_streaming(run_id: str) -> None:
         _STARTING_RUNS.discard(run_id)
         _RUN_STATES[run_id]["query"] = query
         _RUN_STATES[run_id]["query_id"] = str(query.id)
+
+def finish_streaming(
+    run_id: str, published_count: int, end_offsets: dict[int, int]
+) -> set[int]:
+    """Espero los datos disponibles y verifico offsets, registros y escrituras."""
+
+    with _SPARK_LOCK:
+        state = _RUN_STATES.get(run_id)
+        query = state.get("query") if state else None
+    if not published_count and not end_offsets and query is None:
+        return set()
+    if published_count and not end_offsets:
+        raise RuntimeError("Kafka no informó los offsets finales del RUN.")
+    if state is None or query is None or not query.isActive:
+        raise RuntimeError("Spark no tiene una consulta activa para completar el RUN.")
+
+    query.processAllAvailable()
+    if not query.isActive:
+        raise RuntimeError(f"Spark terminó antes de completar el RUN: {query.exception()}")
+
+    checkpoint_path = DATA_DIRECTORY / "spark" / f"{run_id}_04_spark_checkpoint"
+    commits = checkpoint_path / "commits"
+    committed_ids = [int(path.name) for path in commits.iterdir() if path.name.isdigit()] if commits.exists() else []
+    if end_offsets:
+        if not committed_ids:
+            raise RuntimeError("Spark no confirmó ningún offset del RUN.")
+        offsets_path = checkpoint_path / "offsets" / str(max(committed_ids))
+        offsets = {}
+        for line in offsets_path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("{"):
+                entry = json.loads(line)
+                if KAFKA_TOPIC in entry:
+                    offsets = {int(key): int(value) for key, value in entry[KAFKA_TOPIC].items()}
+        if any(offsets.get(partition, -1) < offset for partition, offset in end_offsets.items()):
+            raise RuntimeError("Spark no alcanzó los offsets finales publicados en Kafka.")
+
+    with _SPARK_LOCK:
+        if state["input_events"] != published_count:
+            raise RuntimeError(
+                f"Conciliación Kafka/Spark fallida: publicados={published_count}, "
+                f"recibidos={state['input_events']}."
+            )
+        if state["processed_events"] + state["invalid_events"] + state["duplicate_events"] != published_count:
+            raise RuntimeError("Los registros almacenados y descartados no concilian con Kafka.")
+        return set(state["stored_batches"])
 
 def stop_streaming(
     run_id: str | None,
