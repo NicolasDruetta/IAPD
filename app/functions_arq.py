@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import queue
 import re
 import socket
@@ -586,22 +587,45 @@ def _snapshot_data() -> dict[str, Any]:
     run_status = snapshot.get("status") or "Listo para ejecutar"
 
     spark_module = renders.load_page_module("04_apache_spark")
-    spark_active = spark_module.has_active_query()
-    hadoop_batches = len(re.findall(r"HADOOP \| etapa finalizada", hadoop_log))
-    parquet_batches = len(re.findall(r"HADOOP \| Parquet almacenado", hadoop_log))
-    airflow_started = len(re.findall(r"AIRFLOW \| tarea iniciada", airflow_log))
+    airflow_dag_runs = list(dict.fromkeys(
+        re.findall(
+            r"AIRFLOW \| DAG iniciado \| dag=([^ |]+) \| batch_id=([^ |]+)",
+            airflow_log,
+        )
+    ))
+    airflow_failures = len(re.findall(
+        r"AIRFLOW \| ERROR \| tarea_fallida \|",
+        airflow_log,
+    ))
     airflow_finished = len(re.findall(r"AIRFLOW \| tarea finalizada", airflow_log))
+    airflow_started = len(re.findall(r"AIRFLOW \| tarea iniciada", airflow_log))
+    airflow_successes = len(re.findall(
+        r"AIRFLOW \| tarea finalizada \| .*?\| estado=success",
+        airflow_log,
+    ))
     analyzed_batches = len(re.findall(r"PANDAS \| análisis actualizado", pandas_log))
+    hadoop_batches = len(re.findall(r"HADOOP \| etapa finalizada", hadoop_log))
+    pandas_parquet_reads = len(re.findall(
+        r"PARQUET \| lectura HDFS confirmada",
+        pandas_log,
+    ))
     pandas_started = (
         "Pandas iniciado" in controller_log
         or "PARQUET | lectura HDFS confirmada" in pandas_log
         or analyzed_batches > 0
     )
+    parquet_batches = len(re.findall(r"HADOOP \| Parquet almacenado", hadoop_log))
+    parquet_file_counts = re.findall(
+        r"HADOOP \| Parquet almacenado \| .*?\| archivos=(\d+)",
+        hadoop_log,
+    )
+    parquet_schema_fields = spark_module.EVENT_SCHEMA.fieldNames()
     postgres_started = (
         "PostgreSQL iniciado" in controller_log
         or counters["events"] > 0
         or counters["updates"] > 0
     )
+    spark_active = spark_module.has_active_query()
     alpaca_status = str(snapshot.get("status") or "")
     stage_statuses = {
         "airflow": _stage_status(
@@ -647,6 +671,17 @@ def _snapshot_data() -> dict[str, Any]:
     }
 
     data = {
+        "airflow_dag_runs": (
+            f"{airflow_dag_runs[-1][0]} / {len(airflow_dag_runs)} encolados"
+            if airflow_dag_runs
+            else "--"
+        ),
+        "airflow_results": (
+            f"{airflow_successes} / {airflow_failures}"
+            if airflow_successes or airflow_failures
+            else "--"
+        ),
+        "airflow_scheduler": "airflow-scheduler",
         "airflow_tasks": airflow_finished if airflow_log else "--",
         "analyzed": int(analyzed_values[-1]) if analyzed_values else "--",
         "batch_queue": (
@@ -664,6 +699,7 @@ def _snapshot_data() -> dict[str, Any]:
         "correlations": (
             len(analysis.get("answers", [])) if analysis is not None else "--"
         ),
+        "datanode": "datanode:9864",
         "downloaded": downloaded if run_id else "--",
         "elapsed": renders.format_elapsed_time(
             snapshot.get("started_at"), snapshot.get("ended_at")
@@ -673,6 +709,11 @@ def _snapshot_data() -> dict[str, Any]:
             len(cluster["executors"]) if cluster["executors"] else "--"
         ),
         "hdfs_batches": hadoop_batches if hadoop_log else "--",
+        "hdfs_run_directory": (
+            f"{os.getenv('HDFS_ROOT', '/iapd/runs').rstrip('/')}/{run_id}"
+            if run_id
+            else "--"
+        ),
         "heartbeat": renders.format_presentation_timestamp(
             snapshot.get("last_heartbeat")
         ) if snapshot.get("last_heartbeat") else "--",
@@ -686,7 +727,28 @@ def _snapshot_data() -> dict[str, Any]:
             if re.search(r"LOAD \|", spark_log)
             else "--"
         ),
+        "namenode": os.getenv("HDFS_WEB_URL", "http://namenode:9870"),
+        "pandas_dataframe": (
+            f"{len(analysis.get('metrics', []))} × "
+            f"{len(analysis['metrics'][0])}"
+            if analysis is not None and analysis.get("metrics")
+            else "--"
+        ),
+        "pandas_parquet": (
+            f"{pandas_parquet_reads} lotes leídos"
+            if pandas_parquet_reads
+            else "--"
+        ),
         "parquet_batches": parquet_batches if hadoop_log else "--",
+        "parquet_per_batch": (
+            f"{parquet_file_counts[-1]} archivos en el último lote"
+            if parquet_file_counts
+            else "--"
+        ),
+        "parquet_schema": (
+            f"{len(parquet_schema_fields)} campos: "
+            + ", ".join(parquet_schema_fields)
+        ),
         "partitions": [
             {"name": f"Partition {partition}", "events": count}
             for partition, count in partition_counts.items()
@@ -717,13 +779,23 @@ def _snapshot_data() -> dict[str, Any]:
         "published": published if published_match else "--",
         "run_id": run_id or "--",
         "run_status": run_status if run_id else "--",
-        "spark_work": "ETL + EDA",
         "spark_nodes": "Driver / Workers",
+        "spark_work": "ETL + EDA",
         "stage_statuses": stage_statuses,
         "stages": cluster["stages"],
         "stream_state": (
             "Kafka a Spark Structured Streaming" if run_id else "--"
         ),
+        "streamlit_charts": "2",
+        "streamlit_consoles": "8",
+        "streamlit_results": (
+            f"{len(analysis.get('metrics', []))} métricas / "
+            f"{len(analysis.get('answers', []))} respuestas"
+            if analysis is not None
+            and (analysis.get("metrics") or analysis.get("answers"))
+            else "--"
+        ),
+        "streamlit_stats": f"{len(DOCKER_STATS_SERVICES)} contenedores",
         "symbols": (
             len(analysis.get("metrics", [])) if analysis is not None else "--"
         ),

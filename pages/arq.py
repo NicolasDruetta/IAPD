@@ -259,7 +259,7 @@ ARQ_COMPONENT = st.components.v2.component(
                         </div>
                     </div>
                     <p>
-                        Flujo de eventos:
+                        Flujo de eventos:<br />
                         <span data-field="stream_state">
                             --
                         </span>
@@ -479,7 +479,9 @@ ARQ_COMPONENT = st.components.v2.component(
                 <span data-field="task_count">
                     --
                 </span>
-                · Cores asignados:
+            </p>
+            <p>
+                Cores asignados:
                 <span data-field="spark_cores">
                     --
                 </span>
@@ -559,7 +561,7 @@ ARQ_COMPONENT = st.components.v2.component(
                         <strong>Configuración</strong>
                         <div class="arq-config-grid">
                             <span>Formato <b>Parquet</b></span>
-                            <span>Particionamiento <b>Por RUN y batch_id en la ruta HDFS</b></span>
+                            <span>Particionamiento <b>batch_id en la ruta HDFS</b></span>
                             <span>Archivos por microbatch <b>Variable</b></span>
                         </div>
                     </div>
@@ -570,7 +572,7 @@ ARQ_COMPONENT = st.components.v2.component(
                         </span>
                     </p>
                     <p>
-                        Esquema de datos:
+                        Esquema de datos:<br />
                         <span data-field="parquet_schema">
                             --
                         </span>
@@ -861,6 +863,16 @@ export default function ({ parentElement, data }) {
     Object.entries(data).forEach(([field, value]) => {
         if (typeof value !== "object") setText(field, value);
     });
+    parentElement.querySelectorAll(".arq-card-body > p").forEach((row) => {
+        const fields = [...row.querySelectorAll("[data-field]")];
+        if (!fields.length) return;
+        const hideRow = fields.every((field) => {
+            const value = field.textContent.trim();
+            return !value || value === "--";
+        });
+        row.hidden = hideRow;
+        row.style.display = hideRow ? "none" : "";
+    });
     const stageList = parentElement.querySelector(
         '[data-field="stages"]',
     );
@@ -871,6 +883,18 @@ export default function ({ parentElement, data }) {
         badge.setAttribute("role", "listitem");
         badge.textContent = stage;
         stageList.appendChild(badge);
+    });
+    const stageDiagram = stageList.closest(".arq-stage-diagram");
+    if (stageDiagram) {
+        stageDiagram.hidden = !data.stages?.length;
+        stageDiagram.style.display = data.stages?.length ? "" : "none";
+    }
+    parentElement.querySelectorAll(".arq-process [data-field]").forEach((field) => {
+        const process = field.closest(".arq-process");
+        const value = field.textContent.trim();
+        const hideProcess = !value || value === "--";
+        process.hidden = hideProcess;
+        process.style.display = hideProcess ? "none" : "";
     });
     Object.entries(data.stage_statuses || {}).forEach(([stage, status]) => {
         const element = parentElement.querySelector(

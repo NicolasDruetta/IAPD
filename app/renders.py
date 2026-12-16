@@ -1029,7 +1029,7 @@ def render_info() -> None:
             st.caption("Fecha de mercado analizada")
             st.text(market_date)
         with time_col:
-            st.caption("Última hora procesada")
+            st.caption("Hora último evento (Alpaca)")
             st.text(market_time)
         with elapsed_col:
             st.caption("Tiempo transcurrido")

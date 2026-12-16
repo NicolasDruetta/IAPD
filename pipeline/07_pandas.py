@@ -36,11 +36,23 @@ def analyze(
 
     hdfs = InsecureClient(HDFS_URL, user=HDFS_USER)
     run_path = f"{HDFS_ROOT}/{run_id}"
-    batch_paths = sorted(
-        name for name, status in hdfs.list(run_path, status=True)
-        if name.startswith("batch_") and status.get("type") == "DIRECTORY"
-    )
+    if batch_id is not None:
+        target_batch = f"batch_{batch_id:020d}"
+        batch_status = hdfs.status(f"{run_path}/{target_batch}", strict=False)
+        batch_paths = (
+            [target_batch]
+            if batch_status and batch_status.get("type") == "DIRECTORY"
+            else []
+        )
+    else:
+        batch_paths = sorted(
+            name for name, status in hdfs.list(run_path, status=True)
+            if name.startswith("batch_") and status.get("type") == "DIRECTORY"
+        )
     if not batch_paths:
+        if batch_id is not None:
+            state = _ANALYSIS_STATES.get(run_id)
+            return state["analysis"] if state is not None else None
         return None
     try:
         state = _ANALYSIS_STATES.get(run_id)
@@ -51,9 +63,6 @@ def analyze(
         else:
             known_batches = state["batches"]
             new_paths = [path for path in batch_paths if path not in known_batches]
-        if batch_id is not None:
-            target_batch = f"batch_{batch_id:020d}"
-            new_paths = [path for path in new_paths if path == target_batch]
         if not new_paths:
             return state["analysis"]
         if _STATUS_CALLBACK is not None:

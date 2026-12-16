@@ -226,7 +226,7 @@
     display: inline-flex;
     justify-content: center;
     line-height: 1.2;
-    min-width: 5ch;
+    min-width: 4ch;
     text-align: center;
     white-space: nowrap;
 }
