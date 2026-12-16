@@ -334,9 +334,11 @@ ARQ_COMPONENT = st.components.v2.component(
             <span class="arq-connector-end"></span>
         </div>
         <section class="arq-spark-detail">
-            <h3>
-                Spark — estructura interna
-            </h3>
+            <div class="arq-card-header">
+                <h3>Spark</h3>
+                <p class="arq-subtitle">Estructura interna</p>
+                <p class="arq-stage-status" data-stage-status="spark"></p>
+            </div>
             <div class="arq-card-config arq-spark-config">
                 <strong>Configuración</strong>
                 <div class="arq-config-grid">
@@ -346,25 +348,10 @@ ARQ_COMPONENT = st.components.v2.component(
                     <span>Actividad efectiva <b>Se muestra en las métricas</b></span>
                 </div>
             </div>
-            <div class="arq-spark-microbatch">
-                <b>
-                    Microbatch
-                    <span data-field="microbatch">
-                        --
-                    </span>
-                    · Particiones
-                </b>
-                <div class="arq-grid-3 arq-spark-partitions">
-                    <div>
-                        --
-                    </div>
-                    <div>
-                        --
-                    </div>
-                    <div>
-                        --
-                    </div>
-                </div>
+            <div class="arq-grid-3 arq-spark-metrics">
+                <div><b>Tasks</b><span data-field="task_count">--</span></div>
+                <div><b>Cores asignados</b><span data-field="spark_cores">--</span></div>
+                <div><b>Registros procesados</b><span data-field="processed">--</span></div>
             </div>
             <div class="arq-spark-layout">
                 <div class="arq-driver">
@@ -375,7 +362,7 @@ ARQ_COMPONENT = st.components.v2.component(
                         Coordina la aplicación Spark
                     </p>
                     <div class="arq-component-config">
-                        Driver <b>1</b> · Memoria <b>1 GiB</b> · Thread Pool <b>--</b>
+                        Driver <b>1</b> · Memoria <b>1 GiB</b>
                     </div>
                     <div class="arq-process">
                         <b>
@@ -473,25 +460,6 @@ ARQ_COMPONENT = st.components.v2.component(
                 <div class="arq-workers" data-workers>
                 </div>
             </div>
-            <br />
-            <p>
-                Tasks:
-                <span data-field="task_count">
-                    --
-                </span>
-            </p>
-            <p>
-                Cores asignados:
-                <span data-field="spark_cores">
-                    --
-                </span>
-            </p>
-            <p>
-                Registros procesados:
-                <span data-field="processed">
-                    --
-                </span>
-            </p>
         </section>
         <div class="arq-detail-link" aria-hidden="true">
             <span class="arq-connector-start"></span>
@@ -897,14 +865,15 @@ export default function ({ parentElement, data }) {
         process.style.display = hideProcess ? "none" : "";
     });
     Object.entries(data.stage_statuses || {}).forEach(([stage, status]) => {
-        const element = parentElement.querySelector(
+        const elements = parentElement.querySelectorAll(
             '[data-stage-status="' + stage + '"]',
         );
-        if (!element) return;
-        element.textContent = status.message;
-        element.className = "arq-stage-status"
-            + (stage === "alpaca" ? " arq-download-status" : "")
-            + (status.class_name ? " " + status.class_name : "");
+        elements.forEach((element) => {
+            element.textContent = status.message;
+            element.className = "arq-stage-status"
+                + (stage === "alpaca" ? " arq-download-status" : "")
+                + (status.class_name ? " " + status.class_name : "");
+        });
     });
     setText("postgres_metrics", data.postgres?.metrics ?? 0);
     setText("postgres_answers", data.postgres?.answers ?? 0);
@@ -913,6 +882,7 @@ export default function ({ parentElement, data }) {
         '[data-field="progress"]',
     );
     if (progress) progress.style.width = (data.publish_percent ?? 0) + "%";
+
 
     const partitions = parentElement.querySelector("[data-partitions]");
     partitions.replaceChildren();

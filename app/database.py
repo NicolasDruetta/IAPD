@@ -1,12 +1,16 @@
 # Autor: Nicolás Druetta.
 
+import json
 import os
 import psycopg
 import threading
 
+from datetime import datetime, timezone
+from pathlib import Path
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from typing import Any
+from zoneinfo import ZoneInfo
 
 _SCHEMA_LOCK = threading.Lock()
 _SCHEMA_READY = False
@@ -106,9 +110,16 @@ def get_market_analysis(run_id: str | None) -> dict[str, Any]:
                     ),
                     {},
                 )
+        local_activity = _get_local_pandas_activity(run_id)
         return {
-            "activity_interval": chart_answer.get("activity_interval", 1),
-            "activity_rows": chart_answer.get("activity_rows") or [],
+            "activity_interval": (
+                local_activity[1] if local_activity is not None
+                else chart_answer.get("activity_interval", 1)
+            ),
+            "activity_rows": (
+                local_activity[0] if local_activity is not None
+                else chart_answer.get("activity_rows") or []
+            ),
             "answers": answers,
             "metrics": metrics,
             "top_volume": chart_answer.get("top_volume") or [],
@@ -121,6 +132,55 @@ def get_market_analysis(run_id: str | None) -> dict[str, Any]:
             "metrics": [],
             "top_volume": [],
         }
+
+def _get_local_pandas_activity(
+    run_id: str,
+) -> tuple[list[dict[str, Any]], int] | None:
+    """Agrupo el prefijo confirmado de actividad solo al preparar la visualización."""
+
+    directory = Path(__file__).parent.parent / "data" / "pandas" / run_id
+    state_path = directory / "state.json"
+    if not state_path.exists():
+        return None
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    offset = state["activity_offset"]
+    if not offset or not state["activity_start"] or not state["activity_end"]:
+        return [], 1
+    elapsed_seconds = (
+        datetime.fromisoformat(state["activity_end"])
+        - datetime.fromisoformat(state["activity_start"])
+    ).total_seconds()
+    if elapsed_seconds <= 30:
+        interval = 1
+    elif elapsed_seconds <= 120:
+        interval = 5
+    elif elapsed_seconds <= 900:
+        interval = 30
+    elif elapsed_seconds <= 3600:
+        interval = 60
+    else:
+        interval = 300
+    presentation_timezone = ZoneInfo("America/Argentina/Cordoba")
+    totals: dict[tuple[str, str], int] = {}
+    with (directory / "activity.jsonl").open("rb") as activity_file:
+        remaining = offset
+        while remaining:
+            line = activity_file.readline(remaining)
+            if not line or not line.endswith(b"\n"):
+                raise OSError("El historial de actividad está incompleto.")
+            remaining -= len(line)
+            row = json.loads(line)
+            timestamp = datetime.fromisoformat(row["second"])
+            bucket_epoch = int(timestamp.timestamp() // interval * interval)
+            second = datetime.fromtimestamp(bucket_epoch, timezone.utc).astimezone(
+                presentation_timezone
+            ).isoformat()
+            key = (second, row["event_type"])
+            totals[key] = totals.get(key, 0) + int(row["events"])
+    return [
+        {"event_type": event_type, "events": events, "second": second}
+        for (second, event_type), events in sorted(totals.items())
+    ], interval
 
 def get_postgresql_connection() -> psycopg.Connection:
     """Abro una conexión PostgreSQL con la configuración del contenedor."""

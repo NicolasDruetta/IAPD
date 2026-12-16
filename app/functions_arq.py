@@ -121,6 +121,7 @@ def _spark_executor_activity(spark_module: Any) -> dict[str, dict[str, Any]]:
         slots = int(executor.get("maxTasks") or executor.get("totalCores") or 0)
         activity[worker] = {
             "active_tasks": active_tasks,
+            "cores": int(executor.get("totalCores") or 0),
             "executor": str(executor.get("id") or "--"),
             "slots": slots,
         }
@@ -841,6 +842,11 @@ def _snapshot_data() -> dict[str, Any]:
         "run_id": run_id or "--",
         "run_status": run_status if run_id else "--",
         "spark_nodes": "Driver / Workers",
+        "spark_cores": (
+            sum(executor["cores"] for executor in executor_activity.values())
+            if executor_activity and all(executor["cores"] > 0 for executor in executor_activity.values())
+            else "--"
+        ),
         "spark_work": "ETL + EDA",
         "stage_statuses": stage_statuses,
         "stages": cluster["stages"],

@@ -18,7 +18,6 @@ HDFS_ROOT = os.getenv("HDFS_ROOT", "/iapd/runs")
 HDFS_URL = os.getenv("HDFS_WEB_URL", "http://namenode:9870")
 HDFS_USER = os.getenv("HDFS_USER", "hdfs")
 PRESENTATION_TIMEZONE = ZoneInfo("America/Argentina/Cordoba")
-_ANALYSIS_STATES: dict[str, dict[str, Any]] = {}
 _STATUS_CALLBACK: Any = None
 
 def configure_status_callback(callback: Any) -> None:
@@ -32,93 +31,154 @@ def analyze(
     feed: str = FEED_NAME,
     batch_id: int | None = None,
 ) -> dict[str, Any] | None:
-    """Leo lotes Parquet nuevos y preparo resultados acumulados."""
+    """Proceso solo los Parquet nuevos y recupero el acumulador local del RUN."""
 
     hdfs = InsecureClient(HDFS_URL, user=HDFS_USER)
     run_path = f"{HDFS_ROOT}/{run_id}"
-    if batch_id is not None:
-        target_batch = f"batch_{batch_id:020d}"
-        batch_status = hdfs.status(f"{run_path}/{target_batch}", strict=False)
-        batch_paths = (
-            [target_batch]
-            if batch_status and batch_status.get("type") == "DIRECTORY"
-            else []
-        )
-    else:
-        batch_paths = sorted(
-            name for name, status in hdfs.list(run_path, status=True)
-            if name.startswith("batch_") and status.get("type") == "DIRECTORY"
-        )
-    if not batch_paths:
-        if batch_id is not None:
-            state = _ANALYSIS_STATES.get(run_id)
-            return state["analysis"] if state is not None else None
-        return None
+    state_directory = DATA_DIRECTORY / "pandas" / run_id
+    state_path = state_directory / "state.json"
     try:
-        state = _ANALYSIS_STATES.get(run_id)
-        if state is None:
-            state = _create_analysis_state()
-            _ANALYSIS_STATES[run_id] = state
-            new_paths = batch_paths
+        persisted = _read_pandas_state(state_path)
+        if batch_id is not None:
+            batch_ids = [batch_id]
         else:
-            known_batches = state["batches"]
-            new_paths = [path for path in batch_paths if path not in known_batches]
-        if not new_paths:
-            return state["analysis"]
-        if _STATUS_CALLBACK is not None:
-            _STATUS_CALLBACK(run_id, "Pandas_start")
-        frames = []
-        for batch_path in new_paths:
-            entries = hdfs.list(f"{run_path}/{batch_path}")
-            parquet_name = next(name for name in entries if name.endswith(".parquet"))
-            with hdfs.read(f"{run_path}/{batch_path}/{parquet_name}") as stream:
-                frames.append(pd.read_parquet(BytesIO(stream.read())))
-            functions.append_console_log(
-                run_id,
-                "pandas",
-                f"PARQUET | lectura HDFS confirmada | ruta={run_path}/{batch_path}/{parquet_name}",
+            batch_ids = sorted(
+                int(name.removeprefix("batch_"))
+                for name, status in hdfs.list(run_path, status=True)
+                if name.startswith("batch_") and status.get("type") == "DIRECTORY"
             )
-        frame = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
-        _update_analysis_state(state, frame)
-        metrics_frame = _build_metrics_frame(state)
-        if metrics_frame.empty:
-            return None
-        metrics, answers = _build_analysis_results(metrics_frame, feed)
-        top_volume, activity, activity_interval = prepare_chart_data(state)
-        analysis = {
-            "activity": activity,
-            "activity_interval": activity_interval,
-            "answers": answers,
-            "metrics": metrics,
-            "top_volume": top_volume,
-        }
-        state["analysis"] = analysis
+            last_batch = persisted["last_batch_id"]
+            if last_batch is not None:
+                batch_ids = [current for current in batch_ids if current > last_batch]
+        analysis = None
+        for current_batch in batch_ids:
+            last_batch = persisted["last_batch_id"]
+            if last_batch is not None and current_batch < last_batch:
+                raise ValueError(
+                    f"El lote {current_batch} es anterior al lote confirmado {last_batch}."
+                )
+            state = _create_analysis_state()
+            state["metrics"] = persisted["metrics"]
+            new_batch = current_batch != last_batch
+            if _STATUS_CALLBACK is not None:
+                _STATUS_CALLBACK(run_id, "Pandas_start")
+            if new_batch:
+                batch_path = f"batch_{current_batch:020d}"
+                path = f"{run_path}/{batch_path}"
+                status = hdfs.status(path, strict=False)
+                if not status or status.get("type") != "DIRECTORY":
+                    return None
+                entries = hdfs.list(path)
+                parquet_name = next(name for name in entries if name.endswith(".parquet"))
+                parquet_path = f"{path}/{parquet_name}"
+                with hdfs.read(parquet_path) as stream:
+                    frame = pd.read_parquet(BytesIO(stream.read()))
+                functions.append_console_log(
+                    run_id, "pandas", f"PARQUET | lectura HDFS confirmada | ruta={parquet_path}"
+                )
+                _update_analysis_state(state, frame)
+            metrics_frame = _build_metrics_frame(state)
+            if metrics_frame.empty:
+                return None
+            metrics, answers = _build_analysis_results(metrics_frame, feed)
+            top_volume, _, _ = prepare_chart_data(
+                {"activity": {}, "metrics": state["metrics"]}
+            )
+            analysis = {
+                "activity": [],
+                "activity_interval": 1,
+                "answers": answers,
+                "metrics": metrics,
+                "top_volume": top_volume,
+            }
+            if new_batch:
+                _save_pandas_state(state_path, persisted, state, current_batch)
+                functions.append_console_log(
+                    run_id,
+                    "pandas",
+                    f"JSON | lotes_acumulados={persisted['batches_count']} | lotes_nuevos=1 | registros_nuevos={len(frame)}",
+                )
+                functions.append_console_log(
+                    run_id,
+                    "pandas",
+                    f"PANDAS | análisis actualizado | símbolos={len(metrics)} | correlaciones={len(answers)} | feed={feed}",
+                )
+        if analysis is None:
+            return get_analysis(run_id)
         analysis_path = DATA_DIRECTORY / "runs" / f"{run_id}_07_pandas_analysis.json"
-        analysis_path.write_text(json.dumps(analysis, ensure_ascii=False), encoding="utf-8")
+        _write_json_atomically(analysis_path, analysis)
         if _STATUS_CALLBACK is not None:
             _STATUS_CALLBACK(run_id, "Pandas_success")
-        state["batches"].update(new_paths)
-        functions.append_console_log(
-            run_id,
-            "pandas",
-            f"PARQUET | lotes_acumulados={len(state['batches'])} | lotes_nuevos={len(new_paths)} | registros_nuevos={len(frame)}",
-        )
-        functions.append_console_log(
-            run_id,
-            "pandas",
-            f"PANDAS | análisis actualizado | símbolos={len(metrics)} | correlaciones={len(answers)} | feed={feed}",
-        )
         return analysis
     except (OSError, TypeError, ValueError) as error:
-        _ANALYSIS_STATES.pop(run_id, None)
         if _STATUS_CALLBACK is not None:
             _STATUS_CALLBACK(run_id, "Pandas_error", str(error))
-        functions.append_console_log(
-            run_id,
-            "pandas",
-            f"ERROR | análisis={error}",
-        )
+        functions.append_console_log(run_id, "pandas", f"ERROR | análisis={error}")
         raise
+
+def _read_pandas_state(path: Path) -> dict[str, Any]:
+    """Recupero los acumulados confirmados sin leer la actividad histórica."""
+
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {
+        "activity_end": None,
+        "activity_offset": 0,
+        "activity_start": None,
+        "batches_count": 0,
+        "last_batch_id": None,
+        "metrics": {},
+    }
+
+def _write_json_atomically(path: Path, value: dict[str, Any]) -> None:
+    """Publico un JSON completo mediante reemplazo atómico."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_name(f"{path.name}.tmp")
+    with temporary_path.open("w", encoding="utf-8") as output:
+        json.dump(value, output, ensure_ascii=False)
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temporary_path, path)
+
+def _save_pandas_state(
+    path: Path,
+    persisted: dict[str, Any],
+    state: dict[str, Any],
+    batch_id: int,
+) -> None:
+    """Confirmo el prefijo de actividad junto con el estado y el lote."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    activity_path = path.with_name("activity.jsonl")
+    offset = persisted["activity_offset"]
+    with activity_path.open("a+b") as activity_file:
+        activity_file.seek(0, os.SEEK_END)
+        if activity_file.tell() < offset:
+            raise OSError("El historial de actividad es menor que el prefijo confirmado.")
+        activity_file.truncate(offset)
+        activity_file.seek(0, os.SEEK_END)
+        for row in state["activity"].values():
+            line = json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n"
+            activity_file.write(line.encode("utf-8"))
+        activity_file.flush()
+        os.fsync(activity_file.fileno())
+        offset = activity_file.tell()
+    seconds = [row["second"] for row in state["activity"].values()]
+    if seconds:
+        persisted["activity_start"] = min(
+            filter(None, [persisted["activity_start"], min(seconds)])
+        )
+        persisted["activity_end"] = max(
+            filter(None, [persisted["activity_end"], max(seconds)])
+        )
+    persisted.update({
+        "activity_offset": offset,
+        "batches_count": persisted["batches_count"] + 1,
+        "last_batch_id": batch_id,
+        "metrics": state["metrics"],
+    })
+    _write_json_atomically(path, persisted)
 
 def get_analysis(run_id: str) -> dict[str, Any] | None:
     """Leo el resultado pequeño coordinado entre tareas del DAG."""

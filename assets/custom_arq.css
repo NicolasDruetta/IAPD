@@ -161,9 +161,15 @@
     width: 80%;
 }
 
-#arq .arq-spark-detail h3 {
-    margin: 0 0 0.3rem;
+#arq .arq-spark-detail .arq-card-header {
+    border-radius: 4px 4px 0 0;
+    margin: -0.65rem -0.65rem 0.35rem;
     text-align: center;
+}
+
+#arq .arq-spark-detail .arq-card-header h3 {
+    font-size: var(--arq-title-font-size);
+    margin: 0.05rem 0;
 }
 
 #arq .arq-spark-microbatch {
@@ -597,15 +603,15 @@
 #arq .arq-grid-3 div,
 #arq .arq-grid-8 div {
     background: color-mix(
+        in srgb,
+        var(--card-background) 86%,
+        #a855f7 14%
+    );
     border: 1px solid #a855f7;
     border-radius: 7px;
     min-width: 0;
     overflow-wrap: anywhere;
     padding: 0.45rem;
-        in srgb,
-        var(--card-background) 86%,
-        #a855f7 14%
-    );
 }
 
 #arq .arq-grid-3 span {
@@ -1156,7 +1162,7 @@
     color: var(--arq-stage-text);
 }
 
-.stApp #arq .arq-spark-detail h3 {
+.stApp #arq .arq-spark-detail .arq-card-header {
     background: var(--arq-stage-header);
 }
 
@@ -1170,8 +1176,16 @@
     background: var(--arq-spark-microbatch);
 }
 
-.stApp #arq .arq-spark-detail .arq-spark-partitions > div {
-    background: var(--arq-spark-partition);
+.stApp #arq .arq-spark-detail .arq-spark-metrics > div {
+    background: transparent;
+    border: 1px solid var(--arq-stage-inner);
+    border-radius: 7px;
+    color: var(--arq-stage-text);
+    text-align: center;
+}
+
+.stApp #arq .arq-spark-detail .arq-spark-metrics > div span {
+    color: inherit;
 }
 
 .stApp #arq .arq-spark-detail :is(.arq-driver, .arq-manager, .arq-worker) {
@@ -1287,7 +1301,7 @@
     font-size: var(--arq-spark-config-font-size);
     margin-inline: auto;
     text-align: center;
-    width: min(100%, 30rem);
+    width: min(100%, 28rem);
 }
 
 #arq .arq-spark-config .arq-config-grid > span {

@@ -219,7 +219,7 @@ def count_processed_data(
     if console_name == "pandas":
         total = 0
         for line in lines:
-            if "PARQUET |" in line:
+            if "JSON | lotes_acumulados=" in line or "PARQUET | lotes_acumulados=" in line:
                 match = re.search(r"registros_nuevos=(\d+)", line)
                 if match:
                     total += int(match.group(1))
