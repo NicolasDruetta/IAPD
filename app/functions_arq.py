@@ -12,6 +12,7 @@ import re
 import socket
 import threading
 import time
+import urllib.parse
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -80,6 +81,50 @@ def _distinct(text: str, pattern: str) -> list[str]:
     """Obtengo valores únicos conservando el orden del log."""
 
     return list(dict.fromkeys(re.findall(pattern, text)))
+
+def _spark_executor_activity(spark_module: Any) -> dict[str, dict[str, Any]]:
+    """Consulto tareas activas y capacidad de los Executors en Spark UI."""
+
+    applications = spark_module._spark_ui_json("/api/v1/applications")
+    if not isinstance(applications, list):
+        return {}
+    application = next(
+        (
+            item
+            for item in reversed(applications)
+            if item.get("name") == spark_module.SPARK_APP_NAME
+            and item.get("attempts")
+            and item["attempts"][-1].get("completed") is False
+        ),
+        None,
+    )
+    if application is None:
+        return {}
+    application_id = urllib.parse.quote(str(application.get("id") or ""), safe="")
+    executors = spark_module._spark_ui_json(
+        f"/api/v1/applications/{application_id}/executors"
+    )
+    if not isinstance(executors, list):
+        return {}
+    activity = {}
+    for executor in executors:
+        if executor.get("id") == "driver":
+            continue
+        host = str(executor.get("hostPort") or "").split(":", 1)[0].lower()
+        if "spark-worker-1" in host:
+            worker = "SPARK WORKER 1"
+        elif "spark-worker-2" in host:
+            worker = "SPARK WORKER 2"
+        else:
+            continue
+        active_tasks = int(executor.get("activeTasks") or 0)
+        slots = int(executor.get("maxTasks") or executor.get("totalCores") or 0)
+        activity[worker] = {
+            "active_tasks": active_tasks,
+            "executor": str(executor.get("id") or "--"),
+            "slots": slots,
+        }
+    return activity
 
 def _docker_api_get(
     path: str,
@@ -553,22 +598,39 @@ def _snapshot_data() -> dict[str, Any]:
                 partition, count = item.split(":", 1)
                 partition_counts[partition] = int(count)
     cluster = _cluster_state(spark_log)
-    workers = [
-        {
-            "name": worker,
-            "executor": (
-                cluster["executors"][index]
-                if index < len(cluster["executors"])
-                else "No observado"
-            ),
-            "task": (
-                cluster["tasks"][index]
-                if index < len(cluster["tasks"])
-                else "Sin tarea observada"
-            ),
-        }
-        for index, worker in enumerate(cluster["workers"])
-    ]
+    spark_module = renders.load_page_module("04_apache_spark")
+    executor_activity = _spark_executor_activity(spark_module)
+    worker_names = list(dict.fromkeys(
+        [*cluster["workers"], *executor_activity.keys()]
+    ))
+    workers = []
+    for index, worker in enumerate(worker_names):
+        executor = executor_activity.get(worker)
+        active_tasks = executor["active_tasks"] if executor else 0
+        slots = executor["slots"] if executor else 0
+        workers.append(
+            {
+                "active_tasks": active_tasks,
+                "executor": (
+                    executor["executor"]
+                    if executor
+                    else cluster["executors"][index]
+                    if index < len(cluster["executors"])
+                    else "No observado"
+                ),
+                "live": executor is not None,
+                "name": worker,
+                "slot_usage": f"{active_tasks} / {slots} en uso" if slots else "",
+                "task": (
+                    "Sin tarea activa"
+                    if active_tasks == 0
+                    else f"{active_tasks} tarea(s) activa(s)"
+                ) if executor else "",
+                "task_status": (
+                    "En ejecución" if active_tasks else "En espera"
+                ) if executor else "",
+            }
+        )
     counters = renders.functions.get_postgresql_counters(
         DATA_DIRECTORY / "runs" / f"{run_id}_08_postgresql_log.txt"
         if run_id
@@ -586,7 +648,6 @@ def _snapshot_data() -> dict[str, Any]:
     analyzed_values = re.findall(r"registros_nuevos=(\d+)", pandas_log)
     run_status = snapshot.get("status") or "Listo para ejecutar"
 
-    spark_module = renders.load_page_module("04_apache_spark")
     airflow_dag_runs = list(dict.fromkeys(
         re.findall(
             r"AIRFLOW \| DAG iniciado \| dag=([^ |]+) \| batch_id=([^ |]+)",

@@ -1,6 +1,7 @@
 """DAG posterior a HDFS: coordina Pandas y PostgreSQL sin mover datos por XCom."""
 
 import importlib.util
+import json
 import sys
 
 from airflow import DAG
@@ -26,7 +27,6 @@ def _record_task_failure(context):
     task_instance = context.get("task_instance")
     task_id = getattr(task_instance, "task_id", "unknown")
     console_name = {
-        "detect_hdfs_parquet": "hadoop",
         "pandas_analysis": "pandas",
         "postgresql_persistence": "postgresql",
     }.get(task_id)
@@ -47,40 +47,39 @@ def _record_task_failure(context):
             f"ERROR | Airflow task={task_id} | causa={error_text}",
         )
 
-def detect_hdfs(**context):
-    hadoop = _load("iapd_hadoop", "05_apache_hadoop.py")
+def analyze_with_pandas(**context):
+    pandas_module = _load("iapd_pandas", "07_pandas.py")
     conf = context["dag_run"].conf or {}
     run_id = conf["run_id"]
     batch_id = int(conf["batch_id"])
     from app import functions
-    functions.append_console_log(run_id, "airflow", f"AIRFLOW | tarea iniciada | tarea=detect_hdfs_parquet | batch_id={batch_id}")
-    result = hadoop.verify_batch(run_id, batch_id, log=False)
-    functions.append_console_log(run_id, "airflow", f"AIRFLOW | tarea finalizada | tarea=detect_hdfs_parquet | estado=success | batch_id={batch_id}")
-    return result
-
-def analyze_with_pandas(**context):
-    pandas_module = _load("iapd_pandas", "07_pandas.py")
-    conf = context["dag_run"].conf or {}
-    from app import functions
-    functions.append_console_log(conf["run_id"], "airflow", f"AIRFLOW | tarea iniciada | tarea=pandas_analysis | batch_id={conf['batch_id']}")
-    analysis = pandas_module.analyze(conf["run_id"], batch_id=int(conf["batch_id"]))
+    functions.append_console_log(run_id, "airflow", f"AIRFLOW | tarea iniciada | tarea=pandas_analysis | batch_id={batch_id}")
+    analysis = pandas_module.analyze(run_id, batch_id=batch_id)
     if analysis is None:
         raise RuntimeError("Pandas no produjo resultados para el batch confirmado.")
-    context["ti"].xcom_push(key="analysis_ready", value=True)
-    functions.append_console_log(conf["run_id"], "airflow", f"AIRFLOW | tarea finalizada | tarea=pandas_analysis | estado=success | batch_id={conf['batch_id']}")
+    functions.append_console_log(run_id, "airflow", f"AIRFLOW | tarea finalizada | tarea=pandas_analysis | estado=success | batch_id={batch_id}")
 
 def persist_with_postgresql(**context):
     postgres = _load("iapd_postgresql", "08_postgresql.py")
     conf = context["dag_run"].conf or {}
+    run_id = conf["run_id"]
+    batch_id = int(conf["batch_id"])
     from app import functions
-    functions.append_console_log(conf["run_id"], "airflow", f"AIRFLOW | tarea iniciada | tarea=postgresql_persistence | batch_id={conf['batch_id']}")
-    pandas_module = _load("iapd_pandas_persist", "07_pandas.py")
-    analysis = pandas_module.get_analysis(conf["run_id"])
+    functions.append_console_log(run_id, "airflow", f"AIRFLOW | tarea iniciada | tarea=postgresql_persistence | batch_id={batch_id}")
+    analysis_path = (
+        functions.DATA_DIRECTORY
+        / "runs"
+        / f"{run_id}_07_pandas_analysis.json"
+    )
+    try:
+        analysis = json.loads(analysis_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        analysis = None
     if analysis is None:
         raise RuntimeError("PostgreSQL no confirmó la persistencia del batch.")
-    if not postgres.persist_analysis(conf["run_id"], analysis):
+    if not postgres.persist_analysis(run_id, analysis):
         raise RuntimeError("PostgreSQL no confirmó la persistencia del batch.")
-    functions.append_console_log(conf["run_id"], "airflow", f"AIRFLOW | tarea finalizada | tarea=postgresql_persistence | estado=success | batch_id={conf['batch_id']}")
+    functions.append_console_log(run_id, "airflow", f"AIRFLOW | tarea finalizada | tarea=postgresql_persistence | estado=success | batch_id={batch_id}")
 
 with DAG(
     catchup=False,
@@ -93,18 +92,15 @@ with DAG(
     tags=["hdfs", "iapd", "post-storage"],
 ) as dag:
     analyze = PythonOperator(
+        do_xcom_push=False,
         task_id="pandas_analysis",
         python_callable=analyze_with_pandas,
         on_failure_callback=_record_task_failure,
     )
-    detect = PythonOperator(
-        task_id="detect_hdfs_parquet",
-        python_callable=detect_hdfs,
-        on_failure_callback=_record_task_failure,
-    )
     persist = PythonOperator(
+        do_xcom_push=False,
         task_id="postgresql_persistence",
         python_callable=persist_with_postgresql,
         on_failure_callback=_record_task_failure,
     )
-    detect >> analyze >> persist
+    analyze >> persist

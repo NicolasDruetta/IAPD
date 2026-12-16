@@ -113,7 +113,7 @@ ARQ_COMPONENT = st.components.v2.component(
                             <span>Workers HTTP <b>6</b></span>
                             <span>Threads <b>1 descarga + hasta 6 HTTP</b></span>
                             <span>Ventana <b>1 min</b></span>
-                            <span>Lote descargado <b>Variable; sin máximo explícito</b></span>
+                            <span>Lote descargado <b>Variable; sin máximo</b></span>
                         </div>
                     </div>
                     <p>
@@ -304,7 +304,7 @@ ARQ_COMPONENT = st.components.v2.component(
                             <span>Particiones Shuffle <b>2</b></span>
                             <span>Memoria Driver <b>1 GiB</b></span>
                             <span>Memoria Executor <b>512 MiB</b></span>
-                            <span>Microbatch <b>Variable; sin máximo explícito</b></span>
+                            <span>Microbatch <b>Variable; sin máximo</b></span>
                         </div>
                     </div>
                     <p>
@@ -457,9 +457,9 @@ ARQ_COMPONENT = st.components.v2.component(
                             --
                         </span>
                     </p>
-                    <div class="arq-stage-diagram" aria-label="DAG de Stages">
+                    <div class="arq-stage-diagram" aria-label="Últimos DAG de Stages">
                         <b>
-                            DAG de Stages
+                            Últimos DAG de Stages
                         </b>
                         <div
                             class="arq-stage-badges"
@@ -566,7 +566,7 @@ ARQ_COMPONENT = st.components.v2.component(
                         </div>
                     </div>
                     <p>
-                        Archivos por microbatch:
+                        Archivos por microbatch:<br />
                         <span data-field="parquet_per_batch">
                             --
                         </span>
@@ -608,7 +608,7 @@ ARQ_COMPONENT = st.components.v2.component(
                         <div class="arq-config-grid">
                             <span>Schedulers <b>1</b></span>
                             <span>Executor <b>LocalExecutor</b></span>
-                            <span>DAGs / tareas por DAG <b>1 / 3</b></span>
+                            <span>DAGs / tareas por DAG <b>1 / 2</b></span>
                             <span>Parallelism <b>1</b></span>
                             <span>Max Active Runs <b>1</b></span>
                             <span>Max Active Tasks Per DAG <b>1</b></span>
@@ -811,14 +811,14 @@ ARQ_COMPONENT = st.components.v2.component(
             <strong>Thread Pool</strong>
             <div class="arq-slots">
                 <div class="arq-slot">
-                    <b>Task</b>
+                    <b>Tareas activas</b>
                     <span class="task-name">--</span>
-                    <small>--</small>
+                    <small class="task-status">--</small>
                 </div>
             </div>
         </div>
         <div class="arq-core">
-            <b>Core asignado</b>
+            <b>Slots del Executor</b>
             <small>--</small>
         </div>
     </div>
@@ -934,6 +934,14 @@ export default function ({ parentElement, data }) {
         fragment.querySelector(".worker-name").textContent = worker.name;
         fragment.querySelector(".executor-name").textContent = worker.executor;
         fragment.querySelector(".task-name").textContent = worker.task;
+        fragment.querySelector(".task-status").textContent = worker.task_status;
+        const taskSlot = fragment.querySelector(".arq-slot");
+        const coreSlots = fragment.querySelector(".arq-core");
+        taskSlot.hidden = !worker.live;
+        taskSlot.style.display = worker.live ? "" : "none";
+        coreSlots.hidden = !worker.live;
+        coreSlots.style.display = worker.live ? "" : "none";
+        coreSlots.querySelector("small").textContent = worker.slot_usage;
         workers.appendChild(fragment);
     });
     return () => {

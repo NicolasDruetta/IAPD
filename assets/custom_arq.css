@@ -102,6 +102,10 @@
     margin-block: -1.5rem;
 }
 
+#arq .arq-detail-link {
+    column-gap: 0;
+}
+
 #arq .arq-spark-connector .arq-connector-start,
 #arq .arq-spark-connector .arq-connector-end,
 #arq .arq-detail-link .arq-connector-start,
@@ -205,7 +209,7 @@
     display: block;
 }
 
-#arq .arq-manager > p,
+#arq .arq-manager > p:not(.arq-subtitle),
 #arq .arq-spark-detail > p {
     background: #fff;
     border: 1px solid #94a3b8;
@@ -1156,7 +1160,7 @@
     background: var(--arq-stage-header);
 }
 
-.stApp #arq .arq-spark-detail :is(.arq-spark-microbatch, .arq-driver, .arq-manager, .arq-worker, .arq-process, .arq-component-config, .arq-stage-diagram, .arq-thread-pool, .arq-slot, .arq-core, .arq-spark-partitions > div, .arq-slot span, .arq-manager > p, .arq-stage-diagram > div span, .arq-stage-diagram strong),
+.stApp #arq .arq-spark-detail :is(.arq-spark-microbatch, .arq-driver, .arq-manager, .arq-worker, .arq-process, .arq-component-config, .arq-stage-diagram, .arq-thread-pool, .arq-slot, .arq-core, .arq-spark-partitions > div, .arq-slot span, .arq-manager > p:not(.arq-subtitle), .arq-stage-diagram > div span, .arq-stage-diagram strong),
 .stApp #arq .arq-spark-detail > p {
     border-color: var(--arq-stage-border);
     color: var(--arq-stage-text);
@@ -1174,7 +1178,7 @@
     background: var(--arq-spark-node);
 }
 
-.stApp #arq .arq-spark-detail :is(.arq-process, .arq-manager > p, .arq-stage-diagram > div span, .arq-stage-diagram strong, .arq-log),
+.stApp #arq .arq-spark-detail :is(.arq-process, .arq-manager > p:not(.arq-subtitle), .arq-stage-diagram > div span, .arq-stage-diagram strong, .arq-log),
 .stApp #arq .arq-spark-detail > p {
     background: var(--arq-stage-metric);
 }
