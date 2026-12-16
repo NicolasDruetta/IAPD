@@ -763,6 +763,7 @@ def start_run(
     api_secret: str,
     symbols: list[str],
     feed: str = "iex",
+    last_two_hours: bool = False,
     ranking: str | None = None,
     replay_speed: float = 1.0,
 ) -> Any:
@@ -829,23 +830,24 @@ def start_run(
                 "Python | iniciando Alpaca",
             )
             _ACTIVE_SERVICE = streaming_module.AlpacaStreamingService(
-                api_key,
-                api_secret,
-                run_id,
-                symbols,
-                started_at,
-                run_id,
-                None,
-                feed,
-                replay_speed,
-                ranking=ranking,
-                release_callback=release_active_service,
+                api_key=api_key,
+                api_secret=api_secret,
+                append_run_record_callback=append_run_record,
+                append_run_state_callback=append_run_state,
+                feed=feed,
+                last_two_hours=last_two_hours,
                 publish_events_callback=partial(
                     _KAFKA_MODULE.publish_events,
                     first_publication_callback=_notify_first_publication,
                 ),
-                append_run_record_callback=append_run_record,
-                append_run_state_callback=append_run_state,
+                ranking=ranking,
+                release_callback=release_active_service,
+                replay_speed=replay_speed,
+                run_id=run_id,
+                run_stem=run_id,
+                started_at=started_at,
+                symbols=symbols,
+                universe_metadata=None,
             )
         except FileExistsError as error:
             raise RuntimeError(
@@ -881,23 +883,25 @@ def stop_active_run(end_reason: str, error: str | None = None) -> None:
         _LAST_STOPPED_SNAPSHOT = service.get_snapshot()
 
 def start_run_async(
-    operation: dict[str, Any],
     api_key: str,
     api_secret: str,
-    symbols: list[str],
+    operation: dict[str, Any],
     ranking: str | None,
     replay_speed: float,
+    symbols: list[str],
+    last_two_hours: bool = False,
 ) -> None:
     """Inicio y preparo el RUN desde el Controller sin bloquear la interfaz."""
 
     def run() -> None:
         try:
             operation["service"] = start_run(
-                api_key,
-                api_secret,
-                symbols,
+                api_key=api_key,
+                api_secret=api_secret,
+                last_two_hours=last_two_hours,
                 ranking=ranking,
                 replay_speed=replay_speed,
+                symbols=symbols,
             )
             run_id = operation["service"].get_snapshot()["run_id"]
             start_pipeline(run_id)

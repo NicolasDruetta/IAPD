@@ -196,24 +196,25 @@ class AlpacaStreamingService:
         api_key: str,
         api_secret: str,
         run_id: str,
-        symbols: list[str],
-        started_at: str,
         run_stem: str,
+        started_at: str,
+        symbols: list[str],
         universe_metadata: dict[str, Any] | None,
-        feed: str = "iex",
-        replay_speed: float = 1.0,
-        ranking: str | None = None,
-        release_callback: Callable[["AlpacaStreamingService"], None]
-        | None = None,
-        publish_events_callback: Callable[
-            [str, list[dict[str, Any]], threading.Event | None],
-            None,
-        ] | None = None,
         append_run_record_callback: Callable[
             [str, str, dict[str, Any]],
             None,
         ] | None = None,
         append_run_state_callback: Callable[[Any], None] | None = None,
+        feed: str = "iex",
+        last_two_hours: bool = False,
+        publish_events_callback: Callable[
+            [str, list[dict[str, Any]], threading.Event | None],
+            None,
+        ] | None = None,
+        ranking: str | None = None,
+        release_callback: Callable[["AlpacaStreamingService"], None]
+        | None = None,
+        replay_speed: float = 1.0,
     ) -> None:
         self._api_key = api_key
         self._api_secret = api_secret
@@ -237,6 +238,7 @@ class AlpacaStreamingService:
         self._last_heartbeat_at: str | None = None
         self._last_heartbeat_monotonic: float | None = None
         self._last_heartbeat_session_id: str | None = None
+        self._last_two_hours = last_two_hours
         self._lock = threading.RLock()
         self._log_alpaca_path = (
             DATA_DIRECTORY / "runs" / f"{run_stem}_02_alpaca_stream_log.txt"
@@ -494,15 +496,16 @@ class AlpacaStreamingService:
 
             try:
                 historical_date = get_historical_dataset(
-                    self._api_key,
-                    self._api_secret,
-                    self._symbols,
-                    self._feed,
+                    api_key=self._api_key,
+                    api_secret=self._api_secret,
                     download_count_callback=self._register_downloaded_count,
                     event_callback=enqueue_batch,
+                    feed=self._feed,
                     historical_date_callback=self._set_historical_date,
+                    last_two_hours=self._last_two_hours,
                     progress_callback=self._record_download_progress,
                     stop_event=self._stop_event,
+                    symbols=self._symbols,
                 )
                 if pending_events and not self._stop_event.is_set():
                     put_batch(pending_events[:])
@@ -1116,11 +1119,12 @@ def event_from_record(
 def get_historical_dataset(
     api_key: str,
     api_secret: str,
-    symbols: list[str],
     feed: str,
+    symbols: list[str],
     download_count_callback: Callable[[int], None] | None = None,
     event_callback: Callable[[list[AlpacaEvent]], None] | None = None,
     historical_date_callback: Callable[[str], None] | None = None,
+    last_two_hours: bool = False,
     progress_callback: Callable[[str], None] | None = None,
     stop_event: threading.Event | None = None,
 ) -> str:
@@ -1130,6 +1134,8 @@ def get_historical_dataset(
         api_key,
         api_secret,
     )
+    if last_two_hours:
+        session_start = max(session_start, session_end - timedelta(hours=2))
     if historical_date_callback is not None:
         historical_date_callback(date_text)
     if progress_callback is not None:

@@ -22,6 +22,11 @@ SYMBOL_OPTIONS = {
         "value": ("AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA"),
         "ranking": None,
     },
+    "Las 7 magníficas: AAPL, AMZN, GOOGL, META, MSFT, NVDA, TSLA (últimas dos horas de mercado)": {
+        "value": ("AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA"),
+        "ranking": None,
+        "last_two_hours": True,
+    },
     "Top 20 empresas con más liquidez del S&P 500": {
         "value": (),
         "ranking": "trades",
@@ -201,6 +206,38 @@ LIVE_INDICATOR_COMPONENT = st.components.v2.component(
             cancelled = true;
             clearInterval(retryTimer);
             clearTimeout(stopRetry);
+        };
+    }
+    """,
+)
+
+DONE_INDICATOR_COMPONENT = st.components.v2.component(
+    name="apache_big_data_lab.done_indicator",
+    html='<span class="done-indicator-anchor" aria-hidden="true"></span>',
+    isolate_styles=False,
+    js="""
+    export default function ({ data }) {
+        const update = () => {
+            const heading = Array.from(document.querySelectorAll("h1, h2, h3, h4, h5, h6"))
+                .find((element) => element.textContent.trim().startsWith(data.title));
+            if (!heading) return;
+            let indicator = heading.querySelector(":scope > .done-indicator");
+            if (!indicator) {
+                indicator = document.createElement("span");
+                indicator.className = "done-indicator";
+                indicator.innerHTML = '<span aria-hidden="true">✓</span><span>FINALIZADO</span>';
+                heading.appendChild(indicator);
+            }
+        };
+        update();
+        const retry = setInterval(update, 50);
+        const timeout = setTimeout(() => clearInterval(retry), 2000);
+        return () => {
+            clearInterval(retry);
+            clearTimeout(timeout);
+            document.querySelectorAll(".done-indicator").forEach((indicator) => {
+                if (indicator.parentElement?.textContent.trim().startsWith(data.title)) indicator.remove();
+            });
         };
     }
     """,
@@ -691,12 +728,13 @@ def render_config() -> None:
                     "service": None,
                 }
                 controller_module.start_run_async(
-                    operation,
-                    streaming_module.ALPACA_API_KEY,
-                    streaming_module.ALPACA_SECRET_KEY,
-                    symbols,
-                    symbol_ranking,
-                    selected_replay_speed,
+                    api_key=streaming_module.ALPACA_API_KEY,
+                    api_secret=streaming_module.ALPACA_SECRET_KEY,
+                    last_two_hours=selected_symbols.get("last_two_hours", False),
+                    operation=operation,
+                    ranking=symbol_ranking,
+                    replay_speed=selected_replay_speed,
+                    symbols=symbols,
                 )
                 st.session_state.start_operation = operation
             elif operation["done"]:
@@ -1214,7 +1252,8 @@ def render_controller_console() -> None:
     clear_consoles, run_id, execution_path, _, _, _, _, _, _, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("1. Log del controlador (Python)", width="content")
-        render_live_indicator("1. Log del controlador (Python)", "live-controller-log")
+        if not render_done_indicator("controller", "1. Log del controlador (Python)"):
+            render_live_indicator("1. Log del controlador (Python)", "live-controller-log")
     execution_state = get_console_state("execution-log-console", run_id)
     log_lines, _, total_lines, _, _ = get_console_buffer_view(
         run_id, "controller", execution_path, execution_state, clear_consoles,
@@ -1283,7 +1322,7 @@ def render_alpaca_console() -> None:
     clear_consoles, run_id, _, alpaca_path, kafka_path, _, _, _, _, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("2. Log de descarga (Alpaca API)", width="content")
-        if is_active and alpaca_path is not None and alpaca_path.exists() and alpaca_path.stat().st_size:
+        if not render_done_indicator("alpaca", "2. Log de descarga (Alpaca API)") and is_active and alpaca_path is not None and alpaca_path.exists() and alpaca_path.stat().st_size:
             CONSOLE_ARROW_COMPONENT(key="console-arrow-alpaca", width="stretch")
     alpaca_state = get_console_state("alpaca-log-console", run_id)
     events, _, _, _, _ = get_console_buffer_view(
@@ -1324,7 +1363,7 @@ def render_kafka_console() -> None:
     clear_consoles, run_id, _, _, kafka_path, _, _, _, _, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("3. Log de publicación (Kafka)", width="content")
-        if is_active and kafka_path is not None and kafka_path.exists() and kafka_path.stat().st_size:
+        if not render_done_indicator("kafka", "3. Log de publicación (Kafka)") and is_active and kafka_path is not None and kafka_path.exists() and kafka_path.stat().st_size:
             CONSOLE_ARROW_COMPONENT(key="console-arrow-kafka", width="stretch")
     kafka_state = get_console_state("kafka-log-console", run_id)
     kafka_records, _, _, _, _ = get_console_buffer_view(
@@ -1363,7 +1402,7 @@ def render_spark_console() -> None:
     clear_consoles, run_id, _, _, _, spark_path, _, _, _, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("4. Log de procesamiento (Spark)", width="content")
-        if is_active and spark_path is not None and spark_path.exists() and spark_path.stat().st_size:
+        if not render_done_indicator("spark", "4. Log de procesamiento (Spark)") and is_active and spark_path is not None and spark_path.exists() and spark_path.stat().st_size:
             CONSOLE_ARROW_COMPONENT(key="console-arrow-spark", width="stretch")
     spark_state = get_console_state("spark-log-console", run_id)
     spark_records, _, _, _, _ = get_console_buffer_view(
@@ -1402,7 +1441,7 @@ def render_hadoop_console() -> None:
     clear, run_id, _, _, _, _, path, _, _, _, active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("5. Log de almacenamiento (Hadoop HDFS)", width="content")
-        if active and path is not None and path.exists() and path.stat().st_size:
+        if not render_done_indicator("hadoop", "5. Log de almacenamiento (Hadoop HDFS)") and active and path is not None and path.exists() and path.stat().st_size:
             CONSOLE_ARROW_COMPONENT(key="console-arrow-hadoop", width="stretch")
     state = get_console_state("hadoop-log-console", run_id)
     records, _, _, _, _ = get_console_buffer_view(run_id, "hadoop", path, state, clear, read_updates=active)
@@ -1430,7 +1469,7 @@ def render_airflow_console() -> None:
     )
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("6. Log de orquestación (Airflow)", width="content")
-        if active and pandas_started:
+        if not render_done_indicator("airflow", "6. Log de orquestación (Airflow)") and active and pandas_started:
             CONSOLE_ARROW_COMPONENT(key="console-arrow-airflow-pandas", width="stretch")
     lines = [format_presentation_log_line(line) for line in records]
     if not lines and state["line_number"] == 0:
@@ -1450,7 +1489,7 @@ def render_pandas_console() -> None:
     clear_consoles, run_id, _, _, _, _, _, _, pandas_path, _, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("7. Log de análisis (Pandas)", width="content")
-        if is_active and pandas_path is not None and pandas_path.exists() and pandas_path.stat().st_size:
+        if not render_done_indicator("pandas", "7. Log de análisis (Pandas)") and is_active and pandas_path is not None and pandas_path.exists() and pandas_path.stat().st_size:
             CONSOLE_ARROW_COMPONENT(key="console-arrow-pandas", width="stretch")
     pandas_state = get_console_state("pandas-log-console", run_id)
     pandas_records, _, _, _, _ = get_console_buffer_view(
@@ -1483,10 +1522,11 @@ def render_postgresql_console() -> None:
     clear_consoles, run_id, _, _, _, _, _, _, _, postgresql_path, is_active = _get_consoles_context()
     with st.container(horizontal=True, vertical_alignment="center", gap="small"):
         st.subheader("8. Log de persistencia (PostgreSQL)", width="content")
-        render_save_indicator(
-            "8. Log de persistencia (PostgreSQL)",
-            "save-postgresql-log",
-        )
+        if not render_done_indicator("postgresql", "8. Log de persistencia (PostgreSQL)"):
+            render_save_indicator(
+                "8. Log de persistencia (PostgreSQL)",
+                "save-postgresql-log",
+            )
     postgresql_state = get_console_state("postgresql-log-console", run_id)
     postgresql_records, _, _, _, _ = get_console_buffer_view(
         run_id, "postgresql", postgresql_path, postgresql_state, clear_consoles,
@@ -1939,6 +1979,34 @@ def render_activity_chart(
         spec=chart_spec,
         use_container_width=True,
     )
+
+def render_done_indicator(stage: str, title: str) -> bool:
+    """Muestro DONE únicamente cuando termina la etapa correspondiente."""
+
+    snapshot = load_page_module("01_python_controller").get_run_snapshot()
+    run_id = snapshot.get("run_id")
+    done = bool(run_id and snapshot.get("status") == "Completado")
+    if run_id and snapshot.get("status") == "Finalizando" and snapshot.get("end_reason") == "replay_completed":
+        if stage in {"alpaca", "kafka"}:
+            done = True
+        elif stage in {"spark", "hadoop", "airflow", "pandas", "postgresql"}:
+            done = not load_page_module("04_apache_spark").has_active_query(run_id)
+            if done and stage in {"airflow", "pandas", "postgresql"}:
+                directory = DATA_DIRECTORY / "runs"
+                hadoop, _, _ = functions.read_console_tail(directory / f"{run_id}_05_apache_hadoop_log.txt", 100, 131072)
+                airflow, _, _ = functions.read_console_tail(directory / f"{run_id}_06_apache_airflow_log.txt", 200, 131072)
+                batches = [line.rsplit("batch_id=", 1)[-1].split()[0] for line in hadoop
+                           if "HADOOP | etapa finalizada | batch_id=" in line]
+                marker = {
+                    "airflow": "tarea iniciada | tarea=postgresql_persistence",
+                    "pandas": "tarea finalizada | tarea=pandas_analysis | estado=success",
+                    "postgresql": "tarea finalizada | tarea=postgresql_persistence | estado=success",
+                }[stage]
+                done = bool(batches and any(marker in line and line.endswith(f"batch_id={batches[-1]}") for line in airflow))
+    if done:
+        DONE_INDICATOR_COMPONENT(data={"title": title}, key=f"done-{stage}")
+    return done
+
 
 def render_live_indicator(title: str, key: str) -> None:
     """Muestro LIVE únicamente durante una ejecución activa."""
