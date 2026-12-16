@@ -473,6 +473,7 @@ ARQ_COMPONENT = st.components.v2.component(
                 <div class="arq-workers" data-workers>
                 </div>
             </div>
+            <br />
             <p>
                 Tasks:
                 <span data-field="task_count">
@@ -758,7 +759,7 @@ ARQ_COMPONENT = st.components.v2.component(
                     <div class="arq-card-config">
                         <strong>Configuración</strong>
                         <div class="arq-config-grid">
-                            <span>Instancias <b>1</b></span>
+                            <span>Servicio Streamlit <b>1</b></span>
                             <span>Consolas <b>8</b></span>
                             <span>Gráficos <b>2</b></span>
                             <span>Docker Stats <b>1s durante RUN</b></span>
@@ -832,12 +833,20 @@ export default function ({ parentElement, data }) {
     topScrollbarContent.style.width = flow.scrollWidth + "px";
     topScrollbar.scrollLeft = flow.scrollLeft;
     if (!parentElement.__arqScrollSyncInitialized) {
-        topScrollbar.addEventListener("scroll", () => {
+        const onTopScroll = () => {
             flow.scrollLeft = topScrollbar.scrollLeft;
-        });
-        flow.addEventListener("scroll", () => {
+        };
+        const onFlowScroll = () => {
             topScrollbar.scrollLeft = flow.scrollLeft;
-        });
+        };
+        topScrollbar.addEventListener("scroll", onTopScroll);
+        flow.addEventListener("scroll", onFlowScroll);
+        parentElement.__arqScrollSyncListeners = {
+            flow,
+            onFlowScroll,
+            onTopScroll,
+            topScrollbar,
+        };
         parentElement.__arqScrollSyncInitialized = true;
     }
 
@@ -903,7 +912,15 @@ export default function ({ parentElement, data }) {
         fragment.querySelector(".task-name").textContent = worker.task;
         workers.appendChild(fragment);
     });
-    return () => {};
+    return () => {
+        const listeners = parentElement.__arqScrollSyncListeners;
+        if (listeners) {
+            listeners.topScrollbar.removeEventListener("scroll", listeners.onTopScroll);
+            listeners.flow.removeEventListener("scroll", listeners.onFlowScroll);
+            parentElement.__arqScrollSyncListeners = null;
+            parentElement.__arqScrollSyncInitialized = false;
+        }
+    };
 }
 """,
 );

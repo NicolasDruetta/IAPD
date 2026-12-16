@@ -119,6 +119,7 @@ EXECUTION_TIMER_COMPONENT = st.components.v2.component(
         };
         if (
             state.timerKey !== data.timer_key
+            || (data.active && state.interval === null)
             || (!data.active && state.interval !== null)
         ) {
             if (state.interval !== null) {
@@ -129,7 +130,12 @@ EXECUTION_TIMER_COMPONENT = st.components.v2.component(
         }
         render();
         parentElement.__executionTimerState = state;
-        return () => {};
+        return () => {
+            if (state.interval !== null) {
+                clearInterval(state.interval);
+                state.interval = null;
+            }
+        };
     }
     """,
 )
@@ -283,6 +289,19 @@ SAVE_INDICATOR_COMPONENT = st.components.v2.component(
             cancelled = true;
             clearInterval(retryTimer);
             clearTimeout(stopRetry);
+            const heading = Array.from(
+                document.querySelectorAll("h1, h2, h3, h4, h5, h6"),
+            ).find(
+                (element) => element.textContent.trim().startsWith(data.title),
+            );
+            const saveIndicator = heading?.querySelector(
+                ".save-indicator",
+            );
+            const animation = saveIndicator?.__saveAnimation;
+            if (animation !== undefined) {
+                animation.cancel();
+                saveIndicator.__saveAnimation = undefined;
+            }
         };
     }
     """,
@@ -317,23 +336,32 @@ SYSTEM_THEME_COMPONENT = st.components.v2.component(
     export default function ({ parentElement, setStateValue }) {
         const state = parentElement.__systemThemeState || {
             mediaQuery: null,
+            listener: null,
             reportedTheme: null,
         };
         if (state.mediaQuery === null) {
             state.mediaQuery = window.matchMedia(
                 "(prefers-color-scheme: dark)",
             );
-            state.mediaQuery.addEventListener("change", (event) => {
+        }
+        if (state.listener === null) {
+            state.listener = (event) => {
                 state.reportedTheme = event.matches;
                 setStateValue("dark", event.matches);
-            });
+            };
+            state.mediaQuery.addEventListener("change", state.listener);
         }
         if (state.reportedTheme !== state.mediaQuery.matches) {
             state.reportedTheme = state.mediaQuery.matches;
             setStateValue("dark", state.reportedTheme);
         }
         parentElement.__systemThemeState = state;
-        return () => {};
+        return () => {
+            if (state.listener !== null) {
+                state.mediaQuery.removeEventListener("change", state.listener);
+                state.listener = null;
+            }
+        };
     }
     """,
 )
@@ -1639,6 +1667,7 @@ def get_console_buffer_view(
         "processed_count" in console_state
         or "postgresql_counters" in console_state
     )
+    backlog_limited = False
     if "buffer" not in console_state:
         lines, file_size, total = functions.read_console_tail(console_path, 200)
         console_state["buffer"] = lines
@@ -1660,9 +1689,18 @@ def get_console_buffer_view(
             console_state.pop("processed_count", None)
             console_state.pop("postgresql_counters", None)
             counters_initialized = False
+            previous_position = 0
+        try:
+            backlog_limited = (
+                console_path.stat().st_size - previous_position
+                > functions.MAX_CONSOLE_UPDATE_BYTES
+            )
+        except OSError:
+            backlog_limited = False
         new_lines, file_size = functions.read_console_buffer(
             console_path,
-            console_state.get("file_position", 0),
+            previous_position,
+            byte_limit=functions.MAX_CONSOLE_UPDATE_BYTES,
         )
         functions.append_console_buffer(
             console_state["buffer"],
@@ -1683,7 +1721,11 @@ def get_console_buffer_view(
         console_state["file_position"] = file_size
         console_state["line_number"] = total
     if console_name == "postgresql":
-        if not counters_initialized:
+        if backlog_limited:
+            console_state["postgresql_counters"] = functions.get_postgresql_counters(
+                console_path
+            )
+        elif not counters_initialized:
             console_state["postgresql_counters"] = functions.get_postgresql_counters(
                 console_path
             )
@@ -1694,7 +1736,12 @@ def get_console_buffer_view(
                 previous=console_state["postgresql_counters"],
             )
     elif console_name in {"kafka", "spark", "pandas"}:
-        if not counters_initialized:
+        if backlog_limited:
+            console_state["processed_count"] = functions.count_processed_data(
+                console_path,
+                console_name,
+            )
+        elif not counters_initialized:
             console_state["processed_count"] = functions.count_processed_data(
                 console_path,
                 console_name,

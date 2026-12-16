@@ -9,12 +9,11 @@ import re
 import ssl
 import threading
 import time
-import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
-from app import functions
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -22,14 +21,16 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+from app import functions
+
 _LATEST_METADATA_CACHE: dict[
     str,
     tuple[int, int, dict[str, Any] | None],
 ] = {}
 
+ALL_MARKET_SYMBOL = "*"
 ALPACA_API_KEY = os.getenv("ALPACA_API_KEY", "")
 ALPACA_SECRET_KEY = os.getenv("ALPACA_SECRET_KEY", "")
-ALL_MARKET_SYMBOL = "*"
 ASSETS_API_URL = "https://paper-api.alpaca.markets/v2/assets"
 CALENDAR_API_URL = "https://paper-api.alpaca.markets/v2/calendar"
 HISTORICAL_QUOTES_API_URL = "https://data.alpaca.markets/v2/stocks/quotes"
@@ -218,6 +219,7 @@ class AlpacaStreamingService:
         self._api_secret = api_secret
         self._append_run_record_callback = append_run_record_callback
         self._append_run_state_callback = append_run_state_callback
+        self._batch_queue_size = 0
         self._download_thread: threading.Thread | None = None
         self._downloaded_event_count = 0
         self._ended_at: str | None = None
@@ -227,33 +229,34 @@ class AlpacaStreamingService:
         self._feed = feed
         self._finished = False
         self._finishing = False
-        self._historical_date: str | None = None
-        self._kafka_published_count = 0
-        self._heartbeat_id = f"hb-{uuid.uuid4().hex[:8]}"
         self._heartbeat_count = 0
+        self._heartbeat_id = f"hb-{uuid.uuid4().hex[:8]}"
+        self._historical_date: str | None = None
+        self._http_request_count = 0
+        self._kafka_published_count = 0
         self._last_heartbeat_at: str | None = None
         self._last_heartbeat_monotonic: float | None = None
         self._last_heartbeat_session_id: str | None = None
         self._lock = threading.RLock()
+        self._log_alpaca_path = (
+            DATA_DIRECTORY / "runs" / f"{run_stem}_02_alpaca_stream_log.txt"
+        )
         self._market_timestamp: str | None = None
         self._pipeline_ready = threading.Event()
         self._publish_events_callback = publish_events_callback
+        self._ranking = ranking
         self._release_callback = release_callback
         self._replay_batch_number = 0
         self._replay_position = 0
         self._replay_speed = replay_speed
         self._run_id = run_id
         self._run_stem = run_stem
-        self._ranking = ranking
         self._started_at = started_at
         self._status = "Listo para ejecutar"
         self._stop_event = threading.Event()
         self._stream_thread: threading.Thread | None = None
         self._symbols = symbols
         self._universe_metadata = universe_metadata
-        self._log_alpaca_path = (
-            DATA_DIRECTORY / "runs" / f"{run_stem}_02_alpaca_stream_log.txt"
-        )
         ensure_data_directory()
         if any(
             path.exists()
@@ -404,6 +407,9 @@ class AlpacaStreamingService:
 
         with self._lock:
             return {
+                "batch_queue_size": (
+                    self._batch_queue_size if self.is_active() else 0
+                ),
                 "downloaded_event_count": self._downloaded_event_count,
                 "end_reason": self._end_reason,
                 "ended_at": self._ended_at,
@@ -412,6 +418,7 @@ class AlpacaStreamingService:
                 "heartbeat_count": self._heartbeat_count,
                 "heartbeat_id": self._heartbeat_id,
                 "historical_date": self._historical_date,
+                "http_request_count": self._http_request_count,
                 "is_active": self.is_active(),
                 "last_heartbeat": self._last_heartbeat_at,
                 "last_heartbeat_session_id": self._last_heartbeat_session_id,
@@ -456,6 +463,8 @@ class AlpacaStreamingService:
         batch_queue: queue.Queue[list[AlpacaEvent] | None] = queue.Queue(
             maxsize=4
         )
+        with self._lock:
+            self._batch_queue_size = 0
         result_queue: queue.Queue[object] = queue.Queue(maxsize=1)
         pending_events: list[AlpacaEvent] = []
 
@@ -465,6 +474,8 @@ class AlpacaStreamingService:
             while not self._stop_event.is_set():
                 try:
                     batch_queue.put(batch, timeout=0.5)
+                    with self._lock:
+                        self._batch_queue_size = batch_queue.qsize()
                     return
                 except queue.Full:
                     continue
@@ -490,17 +501,7 @@ class AlpacaStreamingService:
                     download_count_callback=self._register_downloaded_count,
                     event_callback=enqueue_batch,
                     historical_date_callback=self._set_historical_date,
-                    progress_callback=lambda message: (
-                        functions.append_console_log(
-                            self._run_id,
-                            "alpaca",
-                            f"***{message}",
-                        )
-                        if message.startswith(
-                            ("HTTP |", "HTTP OK |", "HTTP ERROR |", "HTTP RETRY |")
-                        )
-                        else None
-                    ),
+                    progress_callback=self._record_download_progress,
                     stop_event=self._stop_event,
                 )
                 if pending_events and not self._stop_event.is_set():
@@ -534,6 +535,8 @@ class AlpacaStreamingService:
                 continue
             if batch is None or self._stop_event.is_set():
                 break
+            with self._lock:
+                self._batch_queue_size = batch_queue.qsize()
             self._emit_replay_batch(batch)
         if self._stop_event.is_set():
             return
@@ -565,6 +568,21 @@ class AlpacaStreamingService:
                 return
             self._historical_date = historical_date
             self._append_run_state_callback(self)
+
+    def _record_download_progress(self, message: str) -> None:
+        """Registro métricas HTTP y escribo solo los hitos de red existentes."""
+
+        if message.startswith("HTTP |"):
+            with self._lock:
+                self._http_request_count += 1
+        if message.startswith(
+            ("HTTP |", "HTTP OK |", "HTTP ERROR |", "HTTP RETRY |")
+        ):
+            functions.append_console_log(
+                self._run_id,
+                "alpaca",
+                f"***{message}",
+            )
 
     def _register_downloaded_count(self, downloaded_count: int) -> None:
         """Persisto los eventos descargados antes de entregarlos a Kafka."""
@@ -654,6 +672,7 @@ class AlpacaStreamingService:
             self._status = "Finalizando"
             self._end_reason = end_reason
             self._error = error or self._error
+            self._batch_queue_size = 0
             self._stop_event.set()
             self._pipeline_ready.set()
             self._add_log(
@@ -1523,31 +1542,33 @@ def read_streaming_state(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
     state: dict[str, Any] = {
-        "run_id": path.stem,
-        "symbols": [],
-        "universe": {"selection": "manual", "symbols": []},
-        "replay_speed": 1.0,
-        "status": "Incompleto",
-        "error": None,
+        "batch_queue_size": 0,
         "downloaded_event_count": 0,
-        "event_count": 0,
-        "log_count": 0,
-        "market_timestamp": None,
-        "replay_position": 0,
-        "historical_date": None,
-        "started_at": None,
-        "ended_at": None,
-        "last_heartbeat": None,
         "end_reason": None,
+        "ended_at": None,
+        "error": None,
+        "event_count": 0,
+        "historical_date": None,
+        "http_request_count": None,
         "info_controller_file": path.name,
-        "log_handler_file": None,
+        "is_active": False,
+        "last_heartbeat": None,
         "log_alpaca_file": None,
-        "log_spark_file": None,
+        "log_count": 0,
+        "log_handler_file": None,
         "log_pandas_file": None,
         "log_postgresql_file": None,
-        "is_active": False,
-        "sequence": 0,
+        "log_spark_file": None,
         "logs": [],
+        "market_timestamp": None,
+        "replay_position": 0,
+        "replay_speed": 1.0,
+        "run_id": path.stem,
+        "sequence": 0,
+        "started_at": None,
+        "status": "Incompleto",
+        "symbols": [],
+        "universe": {"selection": "manual", "symbols": []},
     }
     started = False
     try:
@@ -1569,35 +1590,37 @@ def read_streaming_state(path: Path) -> dict[str, Any] | None:
                 if record_type == "run_started":
                     started = True
                     for key in (
-                        "symbols",
-                        "replay_speed",
-                        "started_at",
                         "info_controller_file",
+                        "log_alpaca_file",
                         "log_controller_file",
                         "log_handler_file",
-                        "log_alpaca_file",
-                        "log_spark_file",
                         "log_pandas_file",
                         "log_postgresql_file",
+                        "log_spark_file",
+                        "replay_speed",
+                        "started_at",
+                        "symbols",
                         "universe",
                     ):
                         if key in record:
                             state[key] = record[key]
                 elif record_type == "state":
                     for key in (
-                        "status",
-                        "error",
+                        "batch_queue_size",
                         "downloaded_event_count",
+                        "end_reason",
+                        "ended_at",
+                        "error",
                         "event_count",
+                        "historical_date",
+                        "http_request_count",
+                        "is_active",
+                        "last_heartbeat",
                         "log_count",
                         "market_timestamp",
                         "replay_position",
-                        "historical_date",
                         "started_at",
-                        "ended_at",
-                        "last_heartbeat",
-                        "end_reason",
-                        "is_active",
+                        "status",
                     ):
                         if key in record:
                             state[key] = record[key]

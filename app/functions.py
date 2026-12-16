@@ -7,8 +7,20 @@ import threading
 from pathlib import Path
 
 _CONSOLE_LOG_LOCK = threading.RLock()
+_CONSOLE_LOG_SEQUENCE_RUN_LIMIT = 2
 _CONSOLE_LOG_SEQUENCES: dict[tuple[str, str], int] = {}
 DATA_DIRECTORY = Path(__file__).parent.parent / "data"
+MAX_CONSOLE_UPDATE_BYTES = 1_048_576
+
+def _remember_console_sequence(key: tuple[str, str], sequence: int) -> None:
+    """Conservo los contadores del RUN actual y el inmediatamente anterior."""
+
+    _CONSOLE_LOG_SEQUENCES[key] = sequence
+    run_ids = list(dict.fromkeys(run_id for run_id, _ in _CONSOLE_LOG_SEQUENCES))
+    for old_run_id in run_ids[:-_CONSOLE_LOG_SEQUENCE_RUN_LIMIT]:
+        for old_key in tuple(_CONSOLE_LOG_SEQUENCES):
+            if old_key[0] == old_run_id:
+                del _CONSOLE_LOG_SEQUENCES[old_key]
 
 def ensure_pipeline_directories() -> None:
     """Creo las carpetas de trabajo sin modificar las que ya existen."""
@@ -60,16 +72,14 @@ def append_console_log(
             sequence = _CONSOLE_LOG_SEQUENCES.get(key)
             if sequence is None:
                 sequence = read_console_tail(path, 1)[2]
-            persisted_lines = []
-            for entry in line:
-                sequence += 1
-                persisted_lines.append(f"[#{sequence}] {entry}\n")
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as log_file:
-                log_file.writelines(persisted_lines)
+                for entry in line:
+                    sequence += 1
+                    log_file.write(f"[#{sequence}] {entry}\n")
                 log_file.flush()
                 os.fsync(log_file.fileno())
-            _CONSOLE_LOG_SEQUENCES[key] = sequence
+            _remember_console_sequence(key, sequence)
         return
     with _CONSOLE_LOG_LOCK:
         if line.startswith("***"):
@@ -83,7 +93,7 @@ def append_console_log(
         if sequence is None:
             sequence = read_console_tail(path, 1)[2]
         sequence += 1
-        _CONSOLE_LOG_SEQUENCES[key] = sequence
+        _remember_console_sequence(key, sequence)
         persisted_line = f"[#{sequence}] {line}"
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as log_file:
@@ -100,6 +110,7 @@ def console_line_number(line: str) -> int:
 def read_console_tail(
     path: Path,
     line_limit: int = 1000,
+    byte_limit: int = MAX_CONSOLE_UPDATE_BYTES,
 ) -> tuple[list[str], int, int]:
     """Leo las últimas líneas de un TXT y devuelvo su cursor final."""
 
@@ -109,30 +120,25 @@ def read_console_tail(
     try:
         with path.open("rb") as console_file:
             file_size = console_file.seek(0, os.SEEK_END)
-            position = file_size
-            pending = b""
-            while position > 0 and len(records) < line_limit:
-                block_size = min(8192, position)
-                position -= block_size
-                console_file.seek(position)
-                pending = console_file.read(block_size) + pending
-                raw_lines = pending.split(b"\n")
-                pending = raw_lines.pop(0)
-                for raw_line in reversed(raw_lines):
-                    if raw_line:
-                        records.append(raw_line.decode("utf-8").rstrip("\r"))
-                    if len(records) == line_limit:
-                        break
-            if pending and len(records) < line_limit:
-                records.append(pending.decode("utf-8").rstrip("\r"))
+            read_position = max(0, file_size - max(1, byte_limit))
+            console_file.seek(read_position)
+            content = console_file.read()
+            if read_position > 0:
+                first_newline = content.find(b"\n")
+                content = content[first_newline + 1:] if first_newline >= 0 else b""
+        records = [
+            line.decode("utf-8").rstrip("\r")
+            for line in content.splitlines()[-line_limit:]
+            if line
+        ]
     except (OSError, UnicodeDecodeError):
         return [], 0, 0
-    records.reverse()
     return records, file_size, console_line_number(records[-1]) if records else 0
 
 def read_console_buffer(
     path: Path,
     file_position: int,
+    byte_limit: int | None = None,
 ) -> tuple[list[str], int]:
     """Leo solamente las líneas agregadas después del cursor visual."""
 
@@ -143,8 +149,16 @@ def read_console_buffer(
             file_size = console_file.seek(0, os.SEEK_END)
             if file_position > file_size:
                 file_position = 0
-            console_file.seek(file_position)
+            read_position = file_position
+            if byte_limit is not None and file_size - read_position > byte_limit:
+                read_position = file_size - byte_limit
+                console_file.seek(read_position)
+            else:
+                console_file.seek(read_position)
             content = console_file.read()
+            if read_position > file_position:
+                first_newline = content.find(b"\n")
+                content = content[first_newline + 1:] if first_newline >= 0 else b""
     except (OSError, UnicodeDecodeError):
         return [], file_position
     try:
@@ -174,34 +188,42 @@ def count_processed_data(
         if path is None or not path.exists():
             return 0
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            with path.open("r", encoding="utf-8") as log_file:
+                return count_processed_data(
+                    None,
+                    console_name,
+                    lines=(line.rstrip("\r\n") for line in log_file),
+                )
         except (OSError, UnicodeDecodeError):
             return 0
     if console_name == "kafka":
-        totals = [
-            int(value)
-            for line in lines
-            if "KAFKA | lote=" in line
-            for value in re.findall(r"\| total=(\d+)", line)
-        ]
-        return max(totals, default=0)
+        total = 0
+        for line in lines:
+            if "KAFKA | lote=" in line:
+                match = re.search(r"\| total=(\d+)", line)
+                if match:
+                    total = max(total, int(match.group(1)))
+        return total
     if console_name == "spark":
-        return sum(
-            int(valid_count) - int(duplicates)
-            for line in lines
-            if "SPARK DRIVER | TRANSFORM |" in line
-            for valid_count, duplicates in re.findall(
+        total = 0
+        for line in lines:
+            if "SPARK DRIVER | TRANSFORM |" not in line:
+                continue
+            match = re.search(
                 r"validos=(\d+).*?duplicados_eliminados=(\d+)",
                 line,
             )
-        )
+            if match:
+                total += int(match.group(1)) - int(match.group(2))
+        return total
     if console_name == "pandas":
-        return sum(
-            int(value)
-            for line in lines
-            if "PARQUET |" in line
-            for value in re.findall(r"registros_nuevos=(\d+)", line)
-        )
+        total = 0
+        for line in lines:
+            if "PARQUET |" in line:
+                match = re.search(r"registros_nuevos=(\d+)", line)
+                if match:
+                    total += int(match.group(1))
+        return total
     if console_name == "postgresql":
         return get_postgresql_counters(path, lines=lines)["total"]
     return 0
@@ -224,7 +246,7 @@ def get_postgresql_counters(
         if path is None or not path.exists():
             return counters
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            lines = read_console_tail(path, 200)[0]
         except (OSError, UnicodeDecodeError):
             return counters
     for line in reversed(lines):

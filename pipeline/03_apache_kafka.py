@@ -108,8 +108,8 @@ def initialize_run(run_id: str) -> Path:
     path = get_log_path(run_id)
     with _KAFKA_LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
-        _FIRST_PUBLICATION_RUNS.discard(run_id)
-        _RUN_STATS.pop(run_id, None)
+        _FIRST_PUBLICATION_RUNS.clear()
+        _RUN_STATS.clear()
     return path
 
 def publish_event(

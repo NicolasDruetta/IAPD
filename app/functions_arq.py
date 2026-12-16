@@ -20,6 +20,7 @@ import streamlit as st
 
 from app import database, renders
 
+ARQ_LOG_READ_LIMIT_BYTES = 2 * 1024 * 1024
 DATA_DIRECTORY = Path(__file__).parent.parent / "data"
 DOCKER_SOCKET_PATH = "/var/run/docker.sock"
 DOCKER_STATS_HEADERS = (
@@ -70,7 +71,7 @@ def _cluster_state(spark_log: str) -> dict[str, Any]:
     return {
         "workers": workers,
         "executors": executors,
-        "stages": stages,
+        "stages": stages[-200:],
         "tasks": tasks,
     }
 
@@ -435,15 +436,51 @@ def _last_int(text: str, pattern: str) -> int:
     return values[-1] if values else 0
 
 def _read_log(run_id: str | None, suffix: str) -> str:
-    """Leo el log completo de una etapa."""
+    """Leo como máximo los últimos 2 MiB de un log de etapa."""
 
     if not run_id:
         return ""
     path = DATA_DIRECTORY / "runs" / f"{run_id}_{suffix}"
     try:
-        return path.read_text(encoding="utf-8")
+        with path.open("rb") as log_file:
+            file_size = log_file.seek(0, 2)
+            read_position = max(0, file_size - ARQ_LOG_READ_LIMIT_BYTES)
+            log_file.seek(read_position)
+            content = log_file.read()
+        if read_position > 0:
+            first_newline = content.find(b"\n")
+            content = content[first_newline + 1:] if first_newline >= 0 else b""
+        return content.decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
+
+def _get_http_request_count(
+    run_id: str | None,
+    snapshot: dict[str, Any],
+) -> int | None:
+    """Obtengo el contador del snapshot o lo reconstruyo una sola vez."""
+
+    if not run_id:
+        return None
+    request_count = snapshot.get("http_request_count")
+    if request_count is not None:
+        return int(request_count)
+    cached = st.session_state.get("arq_http_request_count")
+    if isinstance(cached, dict) and cached.get("run_id") == run_id:
+        return int(cached["count"])
+    path = DATA_DIRECTORY / "runs" / f"{run_id}_02_alpaca_stream_log.txt"
+    try:
+        with path.open("r", encoding="utf-8") as log_file:
+            request_count = sum(
+                1 for line in log_file if line.startswith("HTTP |")
+            )
+    except (OSError, UnicodeDecodeError):
+        request_count = 0
+    st.session_state["arq_http_request_count"] = {
+        "run_id": run_id,
+        "count": request_count,
+    }
+    return request_count
 
 def _docker_stats_run_is_active(controller: Any) -> bool:
     """Desactivo las actualizaciones cuando el RUN ya tiene estado final."""
@@ -488,12 +525,15 @@ def _snapshot_data() -> dict[str, Any]:
 
     controller = renders.load_page_module("01_python_controller")
     streaming = renders.load_page_module("02_alpaca_stream")
+    kafka = renders.load_page_module("03_apache_kafka")
     controller.configure_streaming_module(streaming)
     snapshot = controller.get_run_snapshot()
     run_id = snapshot.get("run_id")
     run_active = bool(snapshot.get("is_active"))
+    http_request_count = _get_http_request_count(run_id, snapshot)
+    symbols_requested = len(snapshot.get("symbols") or [])
+    batch_queue_size = snapshot.get("batch_queue_size")
     controller_log = _read_log(run_id, "01_python_controller_log.txt")
-    alpaca_log = _read_log(run_id, "02_alpaca_stream_log.txt")
     kafka_log = _read_log(run_id, "03_apache_kafka_log.txt")
     spark_log = _read_log(run_id, "04_apache_spark_log.txt")
     hadoop_log = _read_log(run_id, "05_apache_hadoop_log.txt")
@@ -536,6 +576,11 @@ def _snapshot_data() -> dict[str, Any]:
     downloaded = int(snapshot.get("downloaded_event_count") or 0)
     published_match = re.findall(r"\| total=(\d+)", kafka_log)
     published = int(published_match[-1]) if published_match else 0
+    consumed_values = re.findall(
+        r"SPARK DRIVER \| EXTRACT \| batch_id=\d+ \| eventos=(\d+)",
+        spark_log,
+    )
+    consumed = sum(int(value) for value in consumed_values)
     processed_values = re.findall(r"LOAD \|.*?registros=(\d+)", spark_log)
     analyzed_values = re.findall(r"registros_nuevos=(\d+)", pandas_log)
     run_status = snapshot.get("status") or "Listo para ejecutar"
@@ -559,42 +604,42 @@ def _snapshot_data() -> dict[str, Any]:
     )
     alpaca_status = str(snapshot.get("status") or "")
     stage_statuses = {
-        "controller": _stage_status(
-            run_id, run_status, run_active, bool(run_id),
+        "airflow": _stage_status(
+            run_id, run_status, run_active, airflow_started > 0,
         ),
         "alpaca": _stage_status(
             run_id, run_status, run_active,
             alpaca_status not in {"", "Listo para ejecutar"} or downloaded > 0,
         ),
-        "memory": _stage_status(
-            run_id, run_status, run_active, downloaded > 0 or published > 0,
-        ),
-        "kafka": _stage_status(
-            run_id, run_status, run_active, published > 0,
-        ),
-        "streaming": _stage_status(
-            run_id, run_status, run_active,
-            spark_active or bool(spark_log),
-        ),
-        "spark": _stage_status(
-            run_id, run_status, run_active,
-            spark_active or bool(spark_log),
+        "controller": _stage_status(
+            run_id, run_status, run_active, bool(run_id),
         ),
         "hadoop": _stage_status(
             run_id, run_status, run_active,
             "HADOOP | inicio almacenamiento" in hadoop_log or hadoop_batches > 0,
         ),
-        "parquet": _stage_status(
-            run_id, run_status, run_active, parquet_batches > 0,
+        "kafka": _stage_status(
+            run_id, run_status, run_active, published > 0,
         ),
-        "airflow": _stage_status(
-            run_id, run_status, run_active, airflow_started > 0,
+        "memory": _stage_status(
+            run_id, run_status, run_active, downloaded > 0 or published > 0,
         ),
         "pandas": _stage_status(
             run_id, run_status, run_active, pandas_started,
         ),
+        "parquet": _stage_status(
+            run_id, run_status, run_active, parquet_batches > 0,
+        ),
         "postgresql": _stage_status(
             run_id, run_status, run_active, postgres_started,
+        ),
+        "spark": _stage_status(
+            run_id, run_status, run_active,
+            spark_active or bool(spark_log),
+        ),
+        "streaming": _stage_status(
+            run_id, run_status, run_active,
+            spark_active or bool(spark_log),
         ),
         "streamlit": _stage_status(
             run_id, run_status, run_active, bool(run_id),
@@ -602,42 +647,54 @@ def _snapshot_data() -> dict[str, Any]:
     }
 
     data = {
-        "run_id": run_id or "--",
-        "run_status": run_status if run_id else "--",
-        "heartbeat": renders.format_presentation_timestamp(
-            snapshot.get("last_heartbeat")
-        ) if snapshot.get("last_heartbeat") else "--",
-        "elapsed": renders.format_elapsed_time(
-            snapshot.get("started_at"), snapshot.get("ended_at")
-        ) if snapshot.get("started_at") else "--",
-        "stage_statuses": stage_statuses,
-        "downloaded": downloaded if run_id else "--",
-        "published": published if published_match else "--",
-        "pending": max(0, downloaded - published) if published_match else "--",
-        "publish_percent": min(100, published / max(1, downloaded) * 100),
+        "airflow_tasks": airflow_finished if airflow_log else "--",
+        "analyzed": int(analyzed_values[-1]) if analyzed_values else "--",
+        "batch_queue": (
+            f"{int(batch_queue_size or 0)} / 4 lotes"
+            if run_id
+            else "--"
+        ),
         "batches": (
             len(re.findall(r"KAFKA \| lote=", kafka_log))
             if kafka_log
             else "--"
         ),
+        "broker": kafka.KAFKA_BOOTSTRAP_SERVERS if run_id else "--",
+        "consumed": consumed if consumed_values else "--",
+        "correlations": (
+            len(analysis.get("answers", [])) if analysis is not None else "--"
+        ),
+        "downloaded": downloaded if run_id else "--",
+        "elapsed": renders.format_elapsed_time(
+            snapshot.get("started_at"), snapshot.get("ended_at")
+        ) if snapshot.get("started_at") else "--",
+        "event_types": "TRADE / QUOTE" if run_id else "--",
+        "executor_count": (
+            len(cluster["executors"]) if cluster["executors"] else "--"
+        ),
+        "hdfs_batches": hadoop_batches if hadoop_log else "--",
+        "heartbeat": renders.format_presentation_timestamp(
+            snapshot.get("last_heartbeat")
+        ) if snapshot.get("last_heartbeat") else "--",
+        "http_client": "urllib.request" if run_id else "--",
+        "http_requests": http_request_count if run_id else "--",
+        "market_time": renders.format_presentation_timestamp(
+            snapshot.get("market_timestamp")
+        ) if snapshot.get("market_timestamp") else "--",
+        "microbatch": (
+            max(0, len(re.findall(r"LOAD \|", spark_log)) - 1)
+            if re.search(r"LOAD \|", spark_log)
+            else "--"
+        ),
+        "parquet_batches": parquet_batches if hadoop_log else "--",
         "partitions": [
             {"name": f"Partition {partition}", "events": count}
             for partition, count in partition_counts.items()
         ],
-        "market_time": renders.format_presentation_timestamp(
-            snapshot.get("market_timestamp")
-        ) if snapshot.get("market_timestamp") else "--",
-        "processed": int(processed_values[-1]) if processed_values else "--",
-        "hdfs_batches": hadoop_batches if hadoop_log else "--",
-        "parquet_batches": parquet_batches if hadoop_log else "--",
-        "airflow_tasks": airflow_finished if airflow_log else "--",
+        "pending": max(0, downloaded - published) if published_match else "--",
+        "postgres": counters,
         "postgres_connection": (
             "Observada"
-            if counters["events"] > 0 or counters["updates"] > 0
-            else "--"
-        ),
-        "postgres_tables": (
-            "market_metrics, market_answers"
             if counters["events"] > 0 or counters["updates"] > 0
             else "--"
         ),
@@ -649,31 +706,36 @@ def _snapshot_data() -> dict[str, Any]:
         "postgres_records": (
             counters["total"] if postgres_started else "--"
         ),
-        "analyzed": int(analyzed_values[-1]) if analyzed_values else "--",
+        "postgres_tables": (
+            "market_metrics, market_answers"
+            if counters["events"] > 0 or counters["updates"] > 0
+            else "--"
+        ),
+        "processed": int(processed_values[-1]) if processed_values else "--",
+        "producer": "Python KafkaProducer (Alpaca)" if run_id else "--",
+        "publish_percent": min(100, published / max(1, downloaded) * 100),
+        "published": published if published_match else "--",
+        "run_id": run_id or "--",
+        "run_status": run_status if run_id else "--",
+        "spark_work": "ETL + EDA",
+        "spark_nodes": "Driver / Workers",
+        "stage_statuses": stage_statuses,
+        "stages": cluster["stages"],
+        "stream_state": (
+            "Kafka a Spark Structured Streaming" if run_id else "--"
+        ),
         "symbols": (
             len(analysis.get("metrics", [])) if analysis is not None else "--"
         ),
-        "correlations": (
-            len(analysis.get("answers", [])) if analysis is not None else "--"
+        "symbols_requested": (
+            f"{symbols_requested} configurados" if run_id else "--"
         ),
-        "postgres": counters,
-        "workers": workers,
+        "task_count": len(cluster["tasks"]) if cluster["tasks"] else "--",
+        "topic": kafka.KAFKA_TOPIC if run_id else "--",
         "worker_count": (
             len(cluster["workers"]) if cluster["workers"] else "--"
         ),
-        "executor_count": (
-            len(cluster["executors"]) if cluster["executors"] else "--"
-        ),
-        "task_count": len(cluster["tasks"]) if cluster["tasks"] else "--",
-        "stages": cluster["stages"],
-        "microbatch": (
-            max(0, len(re.findall(r"LOAD \|", spark_log)) - 1)
-            if re.search(r"LOAD \|", spark_log)
-            else "--"
-        ),
-        "stream_state": "Activo" if spark_active else "--",
-        "spark_work": "ETL + EDA",
-        "spark_nodes": "Driver / Workers",
+        "workers": workers,
     }
     st.session_state.arq_snapshot_data = data
     return data
@@ -707,26 +769,34 @@ def load_custom_arq_css() -> None:
         unsafe_allow_html=True,
     )
 
-def render_architecture(architecture_component: Any) -> None:
-    """Muestro y actualizo la arquitectura cada tres segundos."""
+def _render_architecture_snapshot(architecture_component: Any) -> None:
+    """Actualizo el contenido visible de la arquitectura."""
 
     architecture_component(
         data=_snapshot_data(),
         key="arq-architecture",
         width="stretch",
     )
+
+def _render_architecture_periodically(architecture_component: Any) -> None:
+    """Detengo el fragmento al completar el RUN."""
+
+    _render_architecture_snapshot(architecture_component)
     if not renders.is_run_periodic_refresh_active():
         st.rerun(scope="app")
 
-_render_architecture_periodically = st.fragment(
-    render_architecture,
+_render_architecture_fragment = st.fragment(
+    _render_architecture_periodically,
     run_every="3s",
 )
 
 def render_architecture(architecture_component: Any) -> None:
-    """Conservo la última arquitectura y la actualizo solo durante un RUN."""
+    """Actualizo la arquitectura periódicamente solo durante un RUN."""
 
-    _render_architecture_periodically(architecture_component)
+    if renders.is_run_periodic_refresh_active():
+        _render_architecture_fragment(architecture_component)
+    else:
+        _render_architecture_snapshot(architecture_component)
 
 def _watch_run_state_periodically() -> None:
     """Detecto desde esta sesión los cambios de estado iniciados en otra página."""
@@ -747,7 +817,7 @@ _run_state_watch_fragment = st.fragment(
 )
 
 def watch_run_state() -> None:
-    """Mantengo la sesión de Arquitectura sincronizada con el RUN global."""
+    """Vigilo el inicio y el final de todos los RUN."""
 
     _run_state_watch_fragment()
 

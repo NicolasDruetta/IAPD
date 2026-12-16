@@ -210,10 +210,10 @@ services:
       test:
         - CMD-SHELL
         - /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1
-      interval: 10s
-      timeout: 5s
-      retries: 20
-      start_period: 15s
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 60s
 
   kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:v1.5.1

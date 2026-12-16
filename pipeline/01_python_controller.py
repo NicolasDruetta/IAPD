@@ -132,12 +132,14 @@ def append_run_state(service: Any) -> None:
         snapshot["run_id"],
         "state",
         {
+            "batch_queue_size": snapshot["batch_queue_size"],
             "downloaded_event_count": snapshot["downloaded_event_count"],
-            "ended_at": snapshot["ended_at"],
             "end_reason": snapshot["end_reason"],
+            "ended_at": snapshot["ended_at"],
             "error": snapshot["error"],
             "event_count": snapshot["event_count"],
             "historical_date": snapshot["historical_date"],
+            "http_request_count": snapshot["http_request_count"],
             "is_active": snapshot["is_active"],
             "last_heartbeat": snapshot["last_heartbeat"],
             "log_count": log_count,
@@ -576,6 +578,11 @@ def release_active_service(service: Any) -> None:
         _KAFKA_PREPARED_RUNS.discard(run_id)
         _SPARK_PENDING_RUNS.discard(run_id)
         _SPARK_STARTED_RUNS.discard(run_id)
+        _RUN_LOG_COUNTS.pop(run_id, None)
+        _RUN_SEQUENCES.pop(run_id, None)
+        for notification in tuple(_STAGE_NOTIFICATIONS):
+            if notification[0] == run_id:
+                _STAGE_NOTIFICATIONS.discard(notification)
 
 def request_stop_active_run(end_reason: str) -> None:
     """Solicito la detención inmediata del servicio activo."""
