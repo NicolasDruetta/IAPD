@@ -60,7 +60,7 @@ _DOCKER_STATS_COLLECTOR: _DockerStatsCollector | None = None
 def _cluster_state(spark_log: str) -> dict[str, Any]:
     """Obtengo Workers, Executors, Stages y Tasks observados por Spark."""
 
-    workers = _distinct(spark_log, r"(SPARK WORKER \d+|SPARK EXECUTOR)")
+    workers = _distinct(spark_log, r"(Spark Worker \d+|Spark Executor)")
     executors = _distinct(spark_log, r"executor=([^ |]+)")
     stages = _distinct(spark_log, r"\| stage=(\d+)")
     task_ids = _distinct(spark_log, r"\| tasks=([^ |]+)")
@@ -112,9 +112,9 @@ def _spark_executor_activity(spark_module: Any) -> dict[str, dict[str, Any]]:
             continue
         host = str(executor.get("hostPort") or "").split(":", 1)[0].lower()
         if "spark-worker-1" in host:
-            worker = "SPARK WORKER 1"
+            worker = "Spark Worker 1"
         elif "spark-worker-2" in host:
-            worker = "SPARK WORKER 2"
+            worker = "Spark Worker 2"
         else:
             continue
         active_tasks = int(executor.get("activeTasks") or 0)

@@ -152,12 +152,12 @@ def _worker_label(host: str) -> str:
 
     normalized_host = host.lower()
     if "spark-worker-1" in normalized_host:
-        return "SPARK WORKER 1"
+        return "Spark Worker 1"
     if "spark-worker-2" in normalized_host:
-        return "SPARK WORKER 2"
+        return "Spark Worker 2"
     if host:
-        return "SPARK EXECUTOR"
-    return "SPARK EXECUTOR"
+        return "Spark Executor"
+    return "Spark Executor"
 
 def _task_record_count(task: dict[str, Any]) -> tuple[int, bool]:
     """Obtengo registros solo cuando Spark expone una métrica de tarea."""
