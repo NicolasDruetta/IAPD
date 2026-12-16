@@ -1327,6 +1327,7 @@ def render_kafka_console() -> None:
             width=36,
         )
     render_log_console(kafka_lines, "kafka-log-console")
+    st.caption("**[Kafka UI ↗](http://localhost:8084/)**")
 
 def render_spark_console() -> None:
     """Muestro la consola de procesamiento de Spark."""

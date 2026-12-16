@@ -32,6 +32,22 @@ DOCKER_STATS_HEADERS = (
     "BLOCK I/O",
     "PIDS",
 )
+DOCKER_STATS_SERVICES = (
+    "airflow-dag-processor",
+    "airflow-init",
+    "airflow-scheduler",
+    "airflow-webserver",
+    "datanode",
+    "hdfs-init",
+    "kafka",
+    "kafka-ui",
+    "namenode",
+    "postgres",
+    "spark-master",
+    "spark-worker-1",
+    "spark-worker-2",
+    "streamlit",
+)
 DOCKER_STATS_IDLE_TIMEOUT = 3
 DOCKER_STATS_MAX_WORKERS = 11
 DOCKER_STATS_REFRESH_SECONDS = 1
@@ -101,7 +117,11 @@ def _docker_human_size(value: int, binary: bool = False) -> str:
 def _docker_stats_lines(rows: list[tuple[str, ...]]) -> list[str]:
     """Formateo las últimas estadísticas conservando las ocho columnas."""
 
-    formatted_rows = [DOCKER_STATS_HEADERS, *rows]
+    display_rows = rows or [
+        ("--", f"iapd-{service}-1", *["--"] * (len(DOCKER_STATS_HEADERS) - 2))
+        for service in DOCKER_STATS_SERVICES
+    ]
+    formatted_rows = [DOCKER_STATS_HEADERS, *display_rows]
     widths = [
         max([len(header), *(len(row[index]) for row in formatted_rows[1:])])
         for index, header in enumerate(DOCKER_STATS_HEADERS)
@@ -425,18 +445,29 @@ def _read_log(run_id: str | None, suffix: str) -> str:
     except (OSError, UnicodeDecodeError):
         return ""
 
+def _docker_stats_run_is_active(controller: Any) -> bool:
+    """Desactivo las actualizaciones cuando el RUN ya tiene estado final."""
+
+    snapshot = controller.get_run_snapshot()
+    return bool(snapshot.get("is_active")) and snapshot.get("status") not in {
+        "Completado",
+        "Detenido",
+        "Error",
+        "Incompleto",
+    }
+
 def _render_docker_stats_periodically() -> None:
     """Actualizo la consola de Docker Stats durante un RUN activo."""
 
     controller = renders.load_page_module("01_python_controller")
-    if not controller.get_run_snapshot().get("is_active"):
+    if not _docker_stats_run_is_active(controller):
         _stop_docker_stats_collector()
         st.rerun(scope="app")
     lines = _get_docker_stats_collector().snapshot()
     with st.container(key="arq-docker-stats"):
         renders.LOG_CONSOLE_COMPONENT(
             data={"lines": lines},
-            height=250,
+            height=300,
             key="arq-docker-stats-console",
         )
 
@@ -508,7 +539,6 @@ def _snapshot_data() -> dict[str, Any]:
     processed_values = re.findall(r"LOAD \|.*?registros=(\d+)", spark_log)
     analyzed_values = re.findall(r"registros_nuevos=(\d+)", pandas_log)
     run_status = snapshot.get("status") or "Listo para ejecutar"
-    end_reason = str(snapshot.get("end_reason") or "")
 
     spark_module = renders.load_page_module("04_apache_spark")
     spark_active = spark_module.has_active_query()
@@ -528,88 +558,46 @@ def _snapshot_data() -> dict[str, Any]:
         or counters["updates"] > 0
     )
     alpaca_status = str(snapshot.get("status") or "")
-    alpaca_finished = (
-        "DATA | finalizado: Completado" in alpaca_log
-        or alpaca_status in {"Completado", "Finalizando"}
-    )
     stage_statuses = {
         "controller": _stage_status(
-            "controller", run_id, run_status, run_active, end_reason,
-            bool(run_id), run_status == "Completado",
+            run_id, run_status, run_active, bool(run_id),
         ),
         "alpaca": _stage_status(
-            "alpaca", run_id, run_status, run_active, end_reason,
+            run_id, run_status, run_active,
             alpaca_status not in {"", "Listo para ejecutar"} or downloaded > 0,
-            alpaca_finished,
         ),
         "memory": _stage_status(
-            "memory", run_id, run_status, run_active, end_reason,
-            downloaded > 0 or published > 0,
-            downloaded > 0 and published >= downloaded,
+            run_id, run_status, run_active, downloaded > 0 or published > 0,
         ),
         "kafka": _stage_status(
-            "kafka", run_id, run_status, run_active, end_reason,
-            published > 0,
-            downloaded > 0 and published >= downloaded,
+            run_id, run_status, run_active, published > 0,
         ),
         "streaming": _stage_status(
-            "streaming", run_id, run_status, run_active, end_reason,
+            run_id, run_status, run_active,
             spark_active or bool(spark_log),
-            not spark_active and bool(spark_log),
-            active_message=(
-                "Esperando el primer microbatch"
-                if spark_active and not processed_values
-                else "Escuchando Kafka"
-            ),
-            active_class=(
-                "arq-status-idle"
-                if spark_active and not processed_values
-                else "arq-status-running"
-            ),
         ),
         "spark": _stage_status(
-            "spark", run_id, run_status, run_active, end_reason,
+            run_id, run_status, run_active,
             spark_active or bool(spark_log),
-            not spark_active and bool(spark_log),
-            active_message=(
-                "Esperando el primer microbatch"
-                if spark_active and not processed_values
-                else "Consulta activa"
-            ),
-            active_class=(
-                "arq-status-idle"
-                if spark_active and not processed_values
-                else "arq-status-running"
-            ),
         ),
         "hadoop": _stage_status(
-            "hadoop", run_id, run_status, run_active, end_reason,
+            run_id, run_status, run_active,
             "HADOOP | inicio almacenamiento" in hadoop_log or hadoop_batches > 0,
-            hadoop_batches > 0,
         ),
         "parquet": _stage_status(
-            "parquet", run_id, run_status, run_active, end_reason,
-            parquet_batches > 0,
-            parquet_batches > 0,
+            run_id, run_status, run_active, parquet_batches > 0,
         ),
         "airflow": _stage_status(
-            "airflow", run_id, run_status, run_active, end_reason,
-            airflow_started > 0,
-            airflow_started > 0 and airflow_finished >= airflow_started,
+            run_id, run_status, run_active, airflow_started > 0,
         ),
         "pandas": _stage_status(
-            "pandas", run_id, run_status, run_active, end_reason,
-            pandas_started,
-            analyzed_batches > 0,
+            run_id, run_status, run_active, pandas_started,
         ),
         "postgresql": _stage_status(
-            "postgresql", run_id, run_status, run_active, end_reason,
-            postgres_started,
-            counters["events"] > 0 or counters["updates"] > 0,
+            run_id, run_status, run_active, postgres_started,
         ),
         "streamlit": _stage_status(
-            "streamlit", run_id, run_status, run_active, end_reason,
-            bool(run_id), run_status == "Completado",
+            run_id, run_status, run_active, bool(run_id),
         ),
     }
 
@@ -677,7 +665,7 @@ def _snapshot_data() -> dict[str, Any]:
             len(cluster["executors"]) if cluster["executors"] else "--"
         ),
         "task_count": len(cluster["tasks"]) if cluster["tasks"] else "--",
-        "stages": "\n".join(cluster["stages"]) or "--",
+        "stages": cluster["stages"],
         "microbatch": (
             max(0, len(re.findall(r"LOAD \|", spark_log)) - 1)
             if re.search(r"LOAD \|", spark_log)
@@ -691,50 +679,22 @@ def _snapshot_data() -> dict[str, Any]:
     return data
 
 def _stage_status(
-    stage: str,
     run_id: str | None,
     run_status: str,
     run_active: bool,
-    end_reason: str,
     started: bool,
-    completed: bool = False,
-    active_message: str = "En ejecución",
-    active_class: str = "arq-status-running",
 ) -> dict[str, str]:
     """Determino el estado visible de una etapa a partir del RUN y su actividad."""
 
     if not run_id:
-        return {"message": "Esperando ejecución", "class_name": "arq-status-idle"}
+        return {"message": "En espera", "class_name": "arq-status-idle"}
     if run_status == "Error":
-        error_stage = end_reason.removeprefix("error_")
-        stage_names = {
-            "controller": "Controller",
-            "pipeline": "Controller",
-            "alpaca": "Alpaca API",
-            "kafka": "Kafka",
-            "streaming": "Kafka",
-            "spark": "Spark",
-            "hadoop": "Hadoop HDFS",
-            "airflow": "Airflow",
-            "pandas": "Pandas",
-            "postgresql": "PostgreSQL",
-        }
-        cause = stage_names.get(error_stage)
-        message = (
-            f"Interrumpida por error de {cause}"
-            if cause
-            else "Interrumpida por error del pipeline"
-        )
-        return {"message": message, "class_name": "arq-status-error"}
+        return {"message": "Finalizado con error", "class_name": "arq-status-error"}
     if run_status == "Completado":
-        return {"message": "Finalizada correctamente", "class_name": "arq-status-idle"}
-    if run_status == "Detenido":
-        return {"message": "Detenida por el usuario", "class_name": "arq-status-idle"}
-    if stage == "alpaca" and completed:
-        return {"message": "Descarga finalizada", "class_name": "arq-status-idle"}
+        return {"message": "Finalizado correctamente", "class_name": "arq-status-idle"}
     if run_active and started:
-        return {"message": active_message, "class_name": active_class}
-    return {"message": "Esperando etapa", "class_name": "arq-status-idle"}
+        return {"message": "En ejecución", "class_name": "arq-status-running"}
+    return {"message": "En espera", "class_name": "arq-status-idle"}
 
 def load_custom_arq_css() -> None:
     """Cargo los estilos generales y los de arquitectura."""
@@ -795,9 +755,7 @@ def render_docker_stats() -> None:
     """Muestro y actualizo Docker Stats solo durante un RUN activo."""
 
     controller = renders.load_page_module("01_python_controller")
-    run_is_active = bool(
-        controller.get_run_snapshot().get("is_active")
-    )
+    run_is_active = _docker_stats_run_is_active(controller)
     if (
         run_is_active
         and not st.session_state.get("start_pending", False)
@@ -811,6 +769,6 @@ def render_docker_stats() -> None:
     with st.container(key="arq-docker-stats"):
         renders.LOG_CONSOLE_COMPONENT(
             data={"lines": lines},
-            height=250,
+            height=300,
             key="arq-docker-stats-console",
         )

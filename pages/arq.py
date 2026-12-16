@@ -167,7 +167,6 @@ ARQ_COMPONENT = st.components.v2.component(
                             <span>Cola de lotes <b>4 lotes</b></span>
                             <span>Cola de resultados <b>1 elemento</b></span>
                             <span>Lotes y eventos <b>Tamaño variable</b></span>
-                            <span>Almacenamiento temporal <b>--</b></span>
                         </div>
                     </div>
                     <p>
@@ -211,7 +210,6 @@ ARQ_COMPONENT = st.components.v2.component(
                             <span>Replicación <b>1</b></span>
                             <span>Lote publicado <b>Variable; por segundo bursátil</b></span>
                             <span>Memoria del broker <b>768 MiB</b></span>
-                            <span>Buffer del producer <b>--</b></span>
                         </div>
                     </div>
                     <p>
@@ -258,8 +256,6 @@ ARQ_COMPONENT = st.components.v2.component(
                         <strong>Configuración</strong>
                         <div class="arq-config-grid">
                             <span>Consumidores / queries <b>1 por RUN</b></span>
-                            <span>Trigger <b>--</b></span>
-                            <span>Máximo por microbatch <b>--</b></span>
                         </div>
                     </div>
                     <p>
@@ -297,12 +293,17 @@ ARQ_COMPONENT = st.components.v2.component(
                     <div class="arq-card-config">
                         <strong>Configuración</strong>
                         <div class="arq-config-grid">
-                            <span>Driver / Master / Workers <b>1 / 1 / 2</b></span>
+                            <span>Driver <b>1</b></span>
+                            <span>Master <b>1</b></span>
+                            <span>Workers <b>2</b></span>
                             <span>Executors <b>Hasta 2 configurados</b></span>
-                            <span>Cores por Worker / Executor <b>1 / 1</b></span>
+                            <span>Cores por Worker <b>1</b></span>
+                            <span>Cores por Executor <b>1</b></span>
                             <span>Tasks simultáneas máximas <b>2</b></span>
-                            <span>Particiones Kafka / Shuffle <b>3 / 2</b></span>
-                            <span>Memoria Driver / Executor <b>1 GiB / 512 MiB</b></span>
+                            <span>Particiones Kafka <b>3</b></span>
+                            <span>Particiones Shuffle <b>2</b></span>
+                            <span>Memoria Driver <b>1 GiB</b></span>
+                            <span>Memoria Executor <b>512 MiB</b></span>
                             <span>Microbatch <b>Variable; sin máximo explícito</b></span>
                         </div>
                     </div>
@@ -370,6 +371,9 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h4>
                         Driver
                     </h4>
+                    <p class="arq-subtitle">
+                        Coordina la aplicación Spark
+                    </p>
                     <div class="arq-component-config">
                         Driver <b>1</b> · Memoria <b>1 GiB</b> · Thread Pool <b>--</b>
                     </div>
@@ -426,6 +430,9 @@ ARQ_COMPONENT = st.components.v2.component(
                     <h4>
                         Cluster Manager
                     </h4>
+                    <p class="arq-subtitle">
+                        Administra los recursos del clúster
+                    </p>
                     <div class="arq-component-config">
                         Master <b>1</b> · Shuffle partitions <b>2</b>
                     </div>
@@ -454,8 +461,12 @@ ARQ_COMPONENT = st.components.v2.component(
                         <b>
                             DAG de Stages
                         </b>
-                        <div class="arq-log" data-field="stages">
-                            --
+                        <div
+                            class="arq-stage-badges"
+                            data-field="stages"
+                            role="list"
+                            aria-label="Stages detectados"
+                        >
                         </div>
                     </div>
                 </div>
@@ -503,7 +514,6 @@ ARQ_COMPONENT = st.components.v2.component(
                             <span>NameNodes <b>1</b></span>
                             <span>DataNodes <b>1</b></span>
                             <span>Replicación <b>1</b></span>
-                            <span>Tamaño de bloque <b>--</b></span>
                         </div>
                     </div>
                     <p>
@@ -548,7 +558,6 @@ ARQ_COMPONENT = st.components.v2.component(
                         <strong>Configuración</strong>
                         <div class="arq-config-grid">
                             <span>Formato <b>Parquet</b></span>
-                            <span>Compresión <b>--</b></span>
                             <span>Particionamiento <b>Por RUN y batch_id en la ruta HDFS</b></span>
                             <span>Archivos por microbatch <b>Variable</b></span>
                         </div>
@@ -752,10 +761,10 @@ ARQ_COMPONENT = st.components.v2.component(
                             <span>Instancias <b>1</b></span>
                             <span>Consolas <b>8</b></span>
                             <span>Gráficos <b>2</b></span>
-                            <span>Docker Stats <b>1 s durante RUN</b></span>
-                            <span>Arquitectura <b>3 s durante RUN</b></span>
-                            <span>Consola Controller <b>1 s durante RUN</b></span>
-                            <span>Otras consolas / gráficos <b>3 s durante RUN</b></span>
+                            <span>Docker Stats <b>1s durante RUN</b></span>
+                            <span>Arquitectura <b>3s durante RUN</b></span>
+                            <span>Consola Controller <b>1s durante RUN</b></span>
+                            <span>Otras consolas / gráficos <b>3s durante RUN</b></span>
                         </div>
                     </div>
                     <p>
@@ -842,6 +851,17 @@ export default function ({ parentElement, data }) {
     };
     Object.entries(data).forEach(([field, value]) => {
         if (typeof value !== "object") setText(field, value);
+    });
+    const stageList = parentElement.querySelector(
+        '[data-field="stages"]',
+    );
+    stageList.replaceChildren();
+    (data.stages?.length ? [...data.stages].reverse() : ["--"]).forEach((stage) => {
+        const badge = document.createElement("span");
+        badge.className = "arq-stage-badge";
+        badge.setAttribute("role", "listitem");
+        badge.textContent = stage;
+        stageList.appendChild(badge);
     });
     Object.entries(data.stage_statuses || {}).forEach(([stage, status]) => {
         const element = parentElement.querySelector(
