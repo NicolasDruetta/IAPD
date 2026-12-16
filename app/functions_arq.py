@@ -841,13 +841,11 @@ def _snapshot_data() -> dict[str, Any]:
         "published": published if published_match else "--",
         "run_id": run_id or "--",
         "run_status": run_status if run_id else "--",
-        "spark_nodes": "Driver / Workers",
         "spark_cores": (
             sum(executor["cores"] for executor in executor_activity.values())
             if executor_activity and all(executor["cores"] > 0 for executor in executor_activity.values())
             else "--"
         ),
-        "spark_work": "ETL + EDA",
         "stage_statuses": stage_statuses,
         "stages": cluster["stages"],
         "stream_state": (

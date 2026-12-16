@@ -313,18 +313,6 @@ ARQ_COMPONENT = st.components.v2.component(
                             --
                         </span>
                     </p>
-                    <p>
-                        ETL + EDA:
-                        <span data-field="spark_work">
-                            --
-                        </span>
-                    </p>
-                    <p>
-                        Driver / Workers:
-                        <span data-field="spark_nodes">
-                            --
-                        </span>
-                    </p>
                 </div>
             </section>
         </div>
