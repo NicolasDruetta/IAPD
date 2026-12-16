@@ -65,8 +65,8 @@ ARQ_COMPONENT = st.components.v2.component(
                         <div class="arq-config-grid">
                             <span>Controllers <b>1 por RUN</b></span>
                             <span>Supervisores <b>1 por RUN</b></span>
-                            <span>Threads <b>1 supervisor; otros --</b></span>
-                            <span>Supervisión <b>1 s</b></span>
+                            <span>Threads <b>1</b></span>
+                            <span>Supervisión <b>1s</b></span>
                         </div>
                     </div>
                     <p>
@@ -889,5 +889,6 @@ export default function ({ parentElement, data }) {
 );
 
 functions_arq.render_architecture(ARQ_COMPONENT)
+functions_arq.watch_run_state()
 st.divider()
 renders.render_footer()

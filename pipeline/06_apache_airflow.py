@@ -40,10 +40,12 @@ def _get_token(timeout: float = 15) -> str:
 def trigger_batch(run_id: str, batch_id: int) -> bool:
     """Creo una ejecución real del DAG para un fragmento HDFS confirmado."""
 
+    dag_run_id = f"iapd_{run_id}_{batch_id:020d}"
+    token = _get_token()
     payload = json.dumps(
         {
             "conf": {"run_id": run_id, "batch_id": batch_id},
-            "dag_run_id": f"iapd_{run_id}_{batch_id:020d}",
+            "dag_run_id": dag_run_id,
             "logical_date": datetime.now(timezone.utc).isoformat(),
         }
     ).encode("utf-8")
@@ -51,7 +53,7 @@ def trigger_batch(run_id: str, batch_id: int) -> bool:
         f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns",
         data=payload,
         headers={
-            "Authorization": f"Bearer {_get_token()}",
+            "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
         },
         method="POST",
@@ -79,6 +81,34 @@ def trigger_batch(run_id: str, batch_id: int) -> bool:
                 f"AIRFLOW | DAG existente | dag={DAG_ID} | batch_id={batch_id}",
             )
             return True
+        if error.code >= 500:
+            encoded_dag_run_id = urllib.parse.quote(dag_run_id, safe="")
+            lookup_request = urllib.request.Request(
+                f"{AIRFLOW_URL}/api/v2/dags/{DAG_ID}/dagRuns/"
+                f"{encoded_dag_run_id}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            try:
+                with urllib.request.urlopen(lookup_request, timeout=15) as response:
+                    dag_run = json.load(response)
+                if (
+                    dag_run.get("dag_run_id") == dag_run_id
+                    and dag_run.get("conf")
+                    == {"run_id": run_id, "batch_id": batch_id}
+                ):
+                    functions.append_console_log(
+                        run_id,
+                        "airflow",
+                        "AIRFLOW | DAG confirmado tras respuesta HTTP "
+                        f"{error.code} | dag={DAG_ID} | batch_id={batch_id} "
+                        f"| estado={dag_run.get('state') or 'desconocido'}",
+                    )
+                    return True
+            except (OSError, urllib.error.URLError, ValueError) as lookup_error:
+                detail = (
+                    f"{detail} | No se pudo verificar si Airflow creó el DAG Run: "
+                    f"{lookup_error}"
+                )
         functions.append_console_log(
             run_id,
             "airflow",

@@ -556,11 +556,31 @@ def _snapshot_data() -> dict[str, Any]:
             "streaming", run_id, run_status, run_active, end_reason,
             spark_active or bool(spark_log),
             not spark_active and bool(spark_log),
+            active_message=(
+                "Esperando el primer microbatch"
+                if spark_active and not processed_values
+                else "Escuchando Kafka"
+            ),
+            active_class=(
+                "arq-status-idle"
+                if spark_active and not processed_values
+                else "arq-status-running"
+            ),
         ),
         "spark": _stage_status(
             "spark", run_id, run_status, run_active, end_reason,
             spark_active or bool(spark_log),
             not spark_active and bool(spark_log),
+            active_message=(
+                "Esperando el primer microbatch"
+                if spark_active and not processed_values
+                else "Consulta activa"
+            ),
+            active_class=(
+                "arq-status-idle"
+                if spark_active and not processed_values
+                else "arq-status-running"
+            ),
         ),
         "hadoop": _stage_status(
             "hadoop", run_id, run_status, run_active, end_reason,
@@ -678,6 +698,8 @@ def _stage_status(
     end_reason: str,
     started: bool,
     completed: bool = False,
+    active_message: str = "En ejecución",
+    active_class: str = "arq-status-running",
 ) -> dict[str, str]:
     """Determino el estado visible de una etapa a partir del RUN y su actividad."""
 
@@ -711,7 +733,7 @@ def _stage_status(
     if stage == "alpaca" and completed:
         return {"message": "Descarga finalizada", "class_name": "arq-status-idle"}
     if run_active and started:
-        return {"message": "En ejecución", "class_name": "arq-status-running"}
+        return {"message": active_message, "class_name": active_class}
     return {"message": "Esperando etapa", "class_name": "arq-status-idle"}
 
 def load_custom_arq_css() -> None:
@@ -744,17 +766,30 @@ _render_architecture_periodically = st.fragment(
 def render_architecture(architecture_component: Any) -> None:
     """Conservo la última arquitectura y la actualizo solo durante un RUN."""
 
-    if (
-        st.session_state.get("run_periodic_refresh_active", False)
-        and not st.session_state.get("start_pending", False)
-    ):
-        _render_architecture_periodically(architecture_component)
-    else:
-        architecture_component(
-            data=_snapshot_data(),
-            key="arq-architecture",
-            width="stretch",
-        )
+    _render_architecture_periodically(architecture_component)
+
+def _watch_run_state_periodically() -> None:
+    """Detecto desde esta sesión los cambios de estado iniciados en otra página."""
+
+    controller = renders.load_page_module("01_python_controller")
+    streaming = renders.load_page_module("02_alpaca_stream")
+    controller.configure_streaming_module(streaming)
+    run_active = bool(controller.get_run_snapshot().get("is_active"))
+    previous_state = st.session_state.get("arq_run_active")
+    st.session_state["arq_run_active"] = run_active
+    if previous_state is not None and previous_state != run_active:
+        st.session_state.pop("arq_snapshot_data", None)
+        st.rerun(scope="app")
+
+_run_state_watch_fragment = st.fragment(
+    _watch_run_state_periodically,
+    run_every="1s",
+)
+
+def watch_run_state() -> None:
+    """Mantengo la sesión de Arquitectura sincronizada con el RUN global."""
+
+    _run_state_watch_fragment()
 
 def render_docker_stats() -> None:
     """Muestro y actualizo Docker Stats solo durante un RUN activo."""

@@ -830,18 +830,21 @@ def render_config() -> None:
                 st.text(status_text)
 
     error_placeholder = st.empty()
-    error_text = " ".join(
-        str(snapshot.get("error") or startup_error or "").split()
-    )
+    error_text = str(snapshot.get("error") or startup_error or "").strip()
     if (
         error_text
         and not snapshot["is_active"]
         and not st.session_state.start_pending
         and snapshot.get("end_reason") != "manual_stop"
     ):
-        error_placeholder.error(
-            "**Error:** " + error_text
-        )
+        error_details = "**Error de ejecución.&#x20;**"
+        if snapshot.get("run_id"):
+            error_details += f"&#x52;UN ID: `{snapshot['run_id']}`."
+        end_reason = str(snapshot.get("end_reason") or "")
+        if end_reason.startswith("error_"):
+            error_details += f" Etapa: `{end_reason.removeprefix('error_')}`."
+        error_details += f" Causa: {error_text.rstrip().rstrip('.')}."
+        error_placeholder.error(error_details)
 
     last_execution_notice = get_last_execution_notice(snapshot)
     automatic_stop_messages = {
