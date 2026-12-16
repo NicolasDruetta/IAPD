@@ -10,7 +10,6 @@ import threading
 import uuid
 
 from app import functions
-from functools import partial
 from typing import Any
 
 _ACTIVE_SERVICE: Any = None
@@ -400,6 +399,15 @@ def _notify_first_publication(run_id: str) -> None:
         "Python | primera publicación Kafka confirmada",
     )
 
+def _publish_alpaca_batch(
+    run_id: str, events: list[dict[str, Any]], stop_event: threading.Event | None
+) -> None:
+    """Coordino la publicación del lote disponible sin copiar sus eventos."""
+
+    _KAFKA_MODULE.publish_events(
+        run_id, events, stop_event, first_publication_callback=_notify_first_publication
+    )
+
 def _start_pending_spark(run_id: str) -> None:
     """Inicio Spark desde el supervisor, fuera del callback de Kafka."""
 
@@ -466,12 +474,17 @@ def _notify_stage_status(
 
 def _coordinate_written_batch(
     run_id: str,
-    batch_id: int,
+    batch_id: int | None,
     processed_frame: Any,
     hadoop_module: Any,
     airflow_module: Any,
 ) -> bool:
     """Coordino la escritura Hadoop y Airflow después del procesamiento Spark."""
+
+    if batch_id is None:
+        if hadoop_module is None:
+            raise RuntimeError("Hadoop no está configurado en el Controller.")
+        return hadoop_module.consolidate_parquet(run_id)
 
     try:
         if hadoop_module is None:
@@ -665,13 +678,15 @@ def _consolidate_recovered_run(
 ) -> None:
     """Consolido en segundo plano un RUN detenido antes del reinicio."""
 
+    hadoop_module = sys.modules.get("05_apache_hadoop")
+    if hadoop_module is None:
+        functions.append_console_log(run_id, "controller", "ERROR | Hadoop no configurado para recuperación.")
+        return
     try:
-        consolidated = spark_module.consolidate_parquet(run_id)
+        consolidated = hadoop_module.consolidate_parquet(run_id)
     except Exception:
         try:
-            if not spark_module.has_active_query():
-                spark_module.reset_spark_runtime()
-            consolidated = spark_module.consolidate_parquet(run_id)
+            consolidated = hadoop_module.consolidate_parquet(run_id)
         except Exception as error:
             functions.append_console_log(
                 run_id,
@@ -837,10 +852,7 @@ def start_run(
                 append_run_state_callback=append_run_state,
                 feed=feed,
                 last_two_hours=last_two_hours,
-                publish_events_callback=partial(
-                    _KAFKA_MODULE.publish_events,
-                    first_publication_callback=_notify_first_publication,
-                ),
+                publish_events_callback=_publish_alpaca_batch,
                 ranking=ranking,
                 release_callback=release_active_service,
                 replay_speed=replay_speed,

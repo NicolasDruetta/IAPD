@@ -1092,8 +1092,12 @@
     border-color: var(--arq-stage-inner);
 }
 
-#arq :is(.arq-running, .arq-success, .arq-status-running) {
+#arq :is(.arq-running, .arq-success, .arq-status-running, .arq-status-finished) {
     color: var(--arq-running) !important;
+}
+
+#arq .arq-status-finished {
+    font-weight: 700;
 }
 
 #arq :is(.arq-error, .arq-status-error) {

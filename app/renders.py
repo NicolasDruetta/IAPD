@@ -2003,29 +2003,45 @@ def render_activity_chart(
         use_container_width=True,
     )
 
+def finished_console_stages(
+    snapshot: dict[str, Any], stage: str | None = None,
+) -> set[str]:
+    """Determino las etapas finalizadas para ambas páginas."""
+
+    run_id = snapshot.get("run_id")
+    stages = {"controller", "alpaca", "kafka", "spark", "hadoop", "airflow", "pandas", "postgresql"}
+    if run_id and snapshot.get("status") == "Completado":
+        return stages
+    if run_id and snapshot.get("status") == "Finalizando" and snapshot.get("end_reason") == "replay_completed":
+        done = {"alpaca", "kafka"}
+        if stage in {"controller", "alpaca", "kafka"}:
+            return done
+        if not load_page_module("04_apache_spark").has_active_query(run_id):
+            done.update({"spark", "hadoop"})
+            if stage in {"spark", "hadoop"}:
+                return done
+            directory = DATA_DIRECTORY / "runs"
+            hadoop, _, _ = functions.read_console_tail(directory / f"{run_id}_05_apache_hadoop_log.txt", 100, 131072)
+            airflow, _, _ = functions.read_console_tail(directory / f"{run_id}_06_apache_airflow_log.txt", 200, 131072)
+            batches = [line.rsplit("batch_id=", 1)[-1].split()[0] for line in hadoop
+                       if "HADOOP | etapa finalizada | batch_id=" in line]
+            markers = {
+                "airflow": "tarea iniciada | tarea=postgresql_persistence",
+                "pandas": "tarea finalizada | tarea=pandas_analysis | estado=success",
+                "postgresql": "tarea finalizada | tarea=postgresql_persistence | estado=success",
+            }
+            for stage, marker in markers.items():
+                if batches and any(marker in line and line.endswith(f"batch_id={batches[-1]}") for line in airflow):
+                    done.add(stage)
+        return done
+    return set()
+
+
 def render_done_indicator(stage: str, title: str) -> bool:
     """Muestro DONE únicamente cuando termina la etapa correspondiente."""
 
     snapshot = load_page_module("01_python_controller").get_run_snapshot()
-    run_id = snapshot.get("run_id")
-    done = bool(run_id and snapshot.get("status") == "Completado")
-    if run_id and snapshot.get("status") == "Finalizando" and snapshot.get("end_reason") == "replay_completed":
-        if stage in {"alpaca", "kafka"}:
-            done = True
-        elif stage in {"spark", "hadoop", "airflow", "pandas", "postgresql"}:
-            done = not load_page_module("04_apache_spark").has_active_query(run_id)
-            if done and stage in {"airflow", "pandas", "postgresql"}:
-                directory = DATA_DIRECTORY / "runs"
-                hadoop, _, _ = functions.read_console_tail(directory / f"{run_id}_05_apache_hadoop_log.txt", 100, 131072)
-                airflow, _, _ = functions.read_console_tail(directory / f"{run_id}_06_apache_airflow_log.txt", 200, 131072)
-                batches = [line.rsplit("batch_id=", 1)[-1].split()[0] for line in hadoop
-                           if "HADOOP | etapa finalizada | batch_id=" in line]
-                marker = {
-                    "airflow": "tarea iniciada | tarea=postgresql_persistence",
-                    "pandas": "tarea finalizada | tarea=pandas_analysis | estado=success",
-                    "postgresql": "tarea finalizada | tarea=postgresql_persistence | estado=success",
-                }[stage]
-                done = bool(batches and any(marker in line and line.endswith(f"batch_id={batches[-1]}") for line in airflow))
+    done = stage in finished_console_stages(snapshot, stage)
     if done:
         DONE_INDICATOR_COMPONENT(data={"title": title}, key=f"done-{stage}")
     return done

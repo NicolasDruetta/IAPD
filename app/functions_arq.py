@@ -35,21 +35,22 @@ DOCKER_STATS_HEADERS = (
     "BLOCK I/O",
     "PIDS",
 )
+# DOCKER_STATS_SERVICES va en este orden, sí o sí, no cambiar.
 DOCKER_STATS_SERVICES = (
-    "airflow-dag-processor",
-    "airflow-init",
-    "airflow-scheduler",
-    "airflow-webserver",
-    "datanode",
-    "hdfs-init",
-    "kafka",
-    "kafka-ui",
-    "namenode",
-    "postgres",
-    "spark-master",
-    "spark-worker-1",
-    "spark-worker-2",
     "streamlit",
+    "airflow-dag-processor",
+    "airflow-webserver",
+    "airflow-scheduler",
+    "spark-worker-2",
+    "spark-worker-1",
+    "kafka-ui",
+    "datanode",
+    "spark-master",
+    "postgres",
+    "kafka",
+    "namenode",
+    "airflow-init",
+    "hdfs-init",
 )
 DOCKER_STATS_IDLE_TIMEOUT = 3
 DOCKER_STATS_MAX_WORKERS = 11
@@ -168,6 +169,7 @@ def _docker_stats_lines(rows: list[tuple[str, ...]]) -> list[str]:
     display_rows = rows or [
         ("--", f"iapd-{service}-1", *["--"] * (len(DOCKER_STATS_HEADERS) - 2))
         for service in DOCKER_STATS_SERVICES
+        if service not in {"airflow-init", "hdfs-init"}
     ]
     formatted_rows = [DOCKER_STATS_HEADERS, *display_rows]
     widths = [
@@ -731,6 +733,21 @@ def _snapshot_data() -> dict[str, Any]:
             run_id, run_status, run_active, bool(run_id),
         ),
     }
+    finished_stages = renders.finished_console_stages(snapshot)
+    finished_architecture_stages = set(finished_stages)
+    if "alpaca" in finished_stages and "kafka" in finished_stages:
+        finished_architecture_stages.add("memory")
+    if "spark" in finished_stages:
+        finished_architecture_stages.add("streaming")
+    if "hadoop" in finished_stages:
+        finished_architecture_stages.add("parquet")
+    if "controller" in finished_stages:
+        finished_architecture_stages.add("streamlit")
+    for stage in finished_architecture_stages:
+        stage_statuses[stage] = {
+            "message": "Finalizado correctamente",
+            "class_name": "arq-status-finished",
+        }
 
     data = {
         "airflow_dag_runs": (
@@ -890,7 +907,7 @@ def _stage_status(
     if run_status == "Error":
         return {"message": "Finalizado con error", "class_name": "arq-status-error"}
     if run_status == "Completado":
-        return {"message": "Finalizado correctamente", "class_name": "arq-status-idle"}
+        return {"message": "Finalizado correctamente", "class_name": "arq-status-finished"}
     if run_active and started:
         return {"message": "En ejecución", "class_name": "arq-status-running"}
     return {"message": "En espera", "class_name": "arq-status-idle"}

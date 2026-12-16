@@ -25,6 +25,25 @@ def batch_path(run_id: str, batch_id: int) -> str:
 
     return str(PurePosixPath(HDFS_ROOT) / run_id / f"batch_{batch_id:020d}")
 
+def consolidate_parquet(run_id: str) -> bool:
+    """Confirmo que HDFS conserva los fragmentos publicados del RUN."""
+
+    run_path = str(PurePosixPath(HDFS_ROOT) / run_id)
+    entries = client().list(run_path, status=True)
+    batches = [
+        name
+        for name, status in entries
+        if name.startswith("batch_") and status.get("type") == "DIRECTORY"
+    ]
+    if not batches:
+        return False
+    functions.append_console_log(
+        run_id,
+        "hadoop",
+        f"HADOOP | HDFS confirmado | ruta={run_path} | batches={len(batches)}",
+    )
+    return True
+
 def write_batch(data_frame: Any, run_id: str, batch_id: int) -> dict[str, int | str]:
     """Escribo el DataFrame procesado de forma distribuida en HDFS."""
 

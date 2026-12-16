@@ -1,6 +1,5 @@
 # Autor: Nicolás Druetta.
 
-import importlib.util
 import json
 import os
 import threading
@@ -19,7 +18,7 @@ from pyspark.sql.types import DoubleType, StringType, StructField, StructType
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-_BATCH_WRITTEN_CALLBACK: Callable[[str, int, DataFrame], bool] | None = None
+_BATCH_WRITTEN_CALLBACK: Callable[[str, int | None, DataFrame | None], bool] | None = None
 _FATAL_ERROR_CALLBACK: Callable[[str, str], None] | None = None
 _RUN_STATES: dict[str, dict[str, Any]] = {}
 _SPARK_ERROR: str | None = None
@@ -68,7 +67,7 @@ def configure_failure_callback(
     _FATAL_ERROR_CALLBACK = callback
 
 def configure_batch_written_callback(
-    callback: Callable[[str, int, DataFrame], bool] | None,
+    callback: Callable[[str, int | None, DataFrame | None], bool] | None,
 ) -> None:
     """Registro la coordinación del Controller posterior a Parquet."""
 
@@ -77,15 +76,6 @@ def configure_batch_written_callback(
 
 class _DownstreamStageFailure(RuntimeError):
     """Indica que el Controller ya registró un fallo de otra etapa."""
-
-def _load_hadoop_module() -> Any:
-    """Cargo el módulo de verificación HDFS sin mezclarlo con Spark."""
-
-    path = Path(__file__).with_name("05_apache_hadoop.py")
-    spec = importlib.util.spec_from_file_location("iapd_hadoop", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 def _hdfs_path_exists(path: str) -> bool:
     """Consulto la existencia real de una ruta HDFS desde Spark."""
@@ -523,26 +513,6 @@ def process_batch(run_id: str, data_frame: DataFrame, batch_id: int) -> None:
             ):
                 spark_context.setLocalProperty(property_name, None)
 
-def consolidate_parquet(run_id: str) -> bool:
-    """Confirmo que HDFS conserva todos los fragmentos publicados del RUN."""
-
-    hadoop = _load_hadoop_module()
-    run_path = f"{HDFS_ROOT}/{run_id}"
-    entries = hadoop.client().list(run_path, status=True)
-    batches = [
-        name
-        for name, status in entries
-        if name.startswith("batch_") and status.get("type") == "DIRECTORY"
-    ]
-    if not batches:
-        return False
-    functions.append_console_log(
-        run_id,
-        "spark",
-        f"SPARK | HDFS confirmado | ruta={run_path} | batches={len(batches)}",
-    )
-    return True
-
 def start_streaming(run_id: str) -> None:
     """Inicio Structured Streaming Kafka para un RUN sin duplicar queries."""
 
@@ -745,7 +715,9 @@ def stop_streaming(
                     state["query"] = None
     if finalize:
         try:
-            consolidated = consolidate_parquet(run_id)
+            if _BATCH_WRITTEN_CALLBACK is None:
+                raise RuntimeError("El Controller no configuró la verificación HDFS.")
+            consolidated = _BATCH_WRITTEN_CALLBACK(run_id, None, None)
         except Exception as error:
             functions.append_console_log(
                 run_id,
